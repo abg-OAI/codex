@@ -1,0 +1,704 @@
+diff --git a/codex-rs/core/src/saffron/mod.rs b/codex-rs/core/src/saffron/mod.rs
+index cb6a63e7b963bc9f8637b001d9e208d73cc50971..12c1d5a5525006a014335d2c038bf742ed184f38 100644
+--- a/codex-rs/core/src/saffron/mod.rs
++++ b/codex-rs/core/src/saffron/mod.rs
+@@ -15,6 +15,7 @@ mod goal_edit;
+ pub(crate) mod goal_resume;
+ pub(crate) mod goal_scheduler;
+ pub(crate) mod goal_supervisor;
++pub(crate) mod history_retention;
+ mod promote_subagent;
+ pub(crate) mod saved_thread_persistence;
+ mod storage;
+diff --git a/codex-rs/core/src/thread_store_builder.rs b/codex-rs/core/src/thread_store_builder.rs
+index 47c2f1cce0f8f39e1b95c3b0c7bb9e0975dc96b1..c7cbe1cba46203daba01d3d3367c16344c9f3dc8 100644
+--- a/codex-rs/core/src/thread_store_builder.rs
++++ b/codex-rs/core/src/thread_store_builder.rs
+@@ -81,6 +81,12 @@ impl<'config> ThreadStoreBuilder<'config> {
+                 store.set_realtime_frames_local_enabled(
+                     config.features.enabled(Feature::RealtimeFramesLocal),
+                 );
++                if has_state_db {
++                    crate::saffron::history_retention::start(
++                        &store,
++                        config.codex_home.to_path_buf(),
++                    );
++                }
+                 if has_state_db && background_migration_enabled {
+                     let startup_store = Arc::clone(&store);
+                     let codex_home = config.codex_home.to_path_buf();
+diff --git a/codex-rs/state/src/runtime/reclamation.rs b/codex-rs/state/src/runtime/reclamation.rs
+index 36201e16e93ca337386b27c301b663d8fd4fc9c2..fa697d735d5e2c5d1b15cc1597d31b5153fe5751 100644
+--- a/codex-rs/state/src/runtime/reclamation.rs
++++ b/codex-rs/state/src/runtime/reclamation.rs
+@@ -265,7 +265,13 @@ async fn reclaim(
+         },
+     };
+
+-    let result = reclaim_pages(&mut connection, options, shutdown).await;
++    let result = reclaim_pages(
++        &mut connection,
++        options,
++        path == sqlite.thread_history_db_path(),
++        shutdown,
++    )
++    .await;
+     connection.close().await?;
+     result
+ }
+@@ -278,6 +284,7 @@ async fn reclaim(
+ async fn reclaim_pages(
+     connection: &mut SqliteConnection,
+     options: impl Into<ReclamationOptions>,
++    history_cache: bool,
+     shutdown: &watch::Receiver<()>,
+ ) -> anyhow::Result<ReclamationPass> {
+     let ReclamationOptions {
+@@ -320,8 +327,15 @@ async fn reclaim_pages(
+         .await?;
+
+         // This worker's checkpoint and contention rules apply only to WAL mode.
+-        // Require incremental auto-vacuum and at least 64 MiB and 25% free space.
+-        if journal != "wal" || mode != 2 || free * page_size < MIN_FREE_BYTES || free < pages / 4 {
++        // History eviction runs in small transactions. Its free pages can add up to
++        // gigabytes without ever reaching the log database’s percentage threshold.
++        let reserve = if history_cache {
++            RESERVE_BYTES / page_size
++        } else {
++            (RESERVE_BYTES / page_size).max(pages / 10)
++        };
++        if journal != "wal" || mode != 2 || free <= reserve
++            || (!history_cache && (free * page_size < MIN_FREE_BYTES || free < pages / 4)) {
+             outcome = PassOutcome::Idle;
+             return Ok(());
+         }
+@@ -330,7 +344,6 @@ async fn reclaim_pages(
+         }
+
+         outcome = PassOutcome::Active;
+-        let reserve = (RESERVE_BYTES / page_size).max(pages / 10);
+         let version: i64 = sqlx::query_scalar("PRAGMA data_version")
+             .fetch_one(&mut *connection)
+             .await?;
+diff --git a/codex-rs/state/src/runtime/reclamation_tests.rs b/codex-rs/state/src/runtime/reclamation_tests.rs
+index d4e0fb4de731c0b4e83e50c00fc5114134a8c2ed..b106ae5e2f0f70042eac202865473147c859f463 100644
+--- a/codex-rs/state/src/runtime/reclamation_tests.rs
++++ b/codex-rs/state/src/runtime/reclamation_tests.rs
+@@ -132,6 +132,7 @@ async fn interrupted_reclamation_releases_writer_and_resumes_without_data_loss()
+             deadline: Some(Instant::now() + Duration::from_secs(30)),
+             pages: PASS_PAGES,
+         },
++        /*history_cache*/ false,
+         &receiver,
+     )
+     .await?;
+@@ -218,3 +219,54 @@ async fn interrupted_reclamation_releases_writer_and_resumes_without_data_loss()
+     tokio::fs::remove_dir_all(sqlite.home()).await?;
+     Ok(())
+ }
++
++#[tokio::test]
++async fn incremental_vacuum_reclaims_evicted_history_pages() -> anyhow::Result<()> {
++    let dir = tempfile::tempdir()?;
++    let sqlite = SqliteConfig::new_for_testing(dir.path().abs());
++    let pool = crate::open_thread_history_db(&sqlite).await?;
++    let path = sqlite.thread_history_db_path();
++    assert!(
++        sqlite
++            .reclamation_db_paths()
++            .iter()
++            .any(|db| db.path == path)
++    );
++    if sqlite.is_nfs().await? {
++        return Ok(());
++    }
++    sqlx::query(
++        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 6000)
++         INSERT INTO thread_items(thread_id, turn_id, item_id, rollout_ordinal, created_at_ms, item_json)
++         SELECT 'sealed', 'turn', i, i, 1, zeroblob(4096) FROM n",
++    ).execute(&pool).await?;
++    sqlx::query("DELETE FROM thread_items WHERE rollout_ordinal < 5999")
++        .execute(&pool)
++        .await?;
++    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
++        .execute(&pool)
++        .await?;
++    let initial = tokio::fs::metadata(&path).await?.len();
++    assert!(
++        initial < MIN_FREE_BYTES as u64,
++        "would not qualify for log DB reclamation"
++    );
++    let (_shutdown, receiver) = watch::channel(());
++    let result = reclaim(
++        &sqlite,
++        &path,
++        Budget {
++            deadline: None,
++            pages: BATCH_PAGES,
++        },
++        &receiver,
++    )
++    .await?;
++    assert_eq!(result.pages, BATCH_PAGES);
++    assert!(tokio::fs::metadata(&path).await?.len() < initial);
++    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM thread_items")
++        .fetch_one(&pool)
++        .await?;
++    assert_eq!(kept, 2);
++    Ok(())
++}
+diff --git a/codex-rs/state/src/sqlite.rs b/codex-rs/state/src/sqlite.rs
+index 8694af5478fd19900ab42c61b80f564519759de1..27c5a137ffe5b56c484bd56ef5b61e3c278fbc2d 100644
+--- a/codex-rs/state/src/sqlite.rs
++++ b/codex-rs/state/src/sqlite.rs
+@@ -148,7 +148,7 @@ const THREAD_HISTORY_DB: RuntimeDbSpec = RuntimeDbSpec {
+     kind: DbKind::ThreadHistory,
+     open_phase: "open_thread_history",
+     migrate_phase: "migrate_thread_history",
+-    background_reclamation: false,
++    background_reclamation: true,
+     recovery: RecoveryMode::Unavailable,
+ };
+
+diff --git a/codex-rs/thread-store/src/local/live_writer/segments/tests.rs b/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
+index c8864796b3f5b74ebf1c9ed7cec37763231aa531..7837843145c69fc694ef27847748a23cfcb4d57c 100644
+--- a/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
++++ b/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
+@@ -1,6 +1,8 @@
+ //! Exercise rollover through native readers, physical identities and append cursors.
+
+ mod archive;
++mod cold_history;
++mod eviction;
+
+ use super::*;
+ use crate::CreateThreadParams;
+diff --git a/codex-rs/thread-store/src/local/live_writer/segments/tests/archive.rs b/codex-rs/thread-store/src/local/live_writer/segments/tests/archive.rs
+index e9676b944a987a49d2b6e92b3977a5108e4e43cf..3b5c1f852508e3660dedf03532c562ddd672c82a 100644
+--- a/codex-rs/thread-store/src/local/live_writer/segments/tests/archive.rs
++++ b/codex-rs/thread-store/src/local/live_writer/segments/tests/archive.rs
+@@ -299,3 +299,59 @@ async fn save_pages(
+     realtime.cursor = Some(page.next_cursor.expect("second event"));
+     Ok((turns, items, realtime, page.snapshot_end))
+ }
++
++#[tokio::test]
++async fn eviction_reclaims_detached_checkpoint_segments_still_used_by_a_fork()
++-> Result<(), Box<dyn std::error::Error>> {
++    let home = TempDir::new()?;
++    let (store, parent, child, _) = write_archived_parent_and_fork(&home, 0).await?;
++    let current = store.resolve_rollout_lineage(parent, None).await?;
++    let inherited = store.resolve_rollout_lineage(child, None).await?;
++    let pool = store.thread_history_db().await?;
++    let count = |id: ThreadId| {
++        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM thread_items WHERE thread_id = ?")
++            .bind(id.to_string())
++            .fetch_one(pool)
++    };
++    let mut detached = Vec::new();
++    for segment in inherited.segments() {
++        let id = segment.rollout_id();
++        if id != child && !current.segments().iter().any(|s| s.rollout_id() == id) {
++            detached.push((id, count(id).await?));
++        }
++    }
++    assert!(
++        !detached.is_empty(),
++        "the fork retains a former physical chain"
++    );
++    store
++        .evict_sealed_history(std::time::Duration::ZERO)
++        .await?;
++    let mut removed = 0;
++    for (id, before) in detached {
++        removed += before - count(id).await?;
++    }
++    assert!(
++        removed > 0,
++        "evict the original projections behind the consolidated archive"
++    );
++    let turns = store
++        .list_turns(crate::ListTurnsParams {
++            thread_id: child,
++            include_archived: false,
++            cursor: None,
++            page_size: 10,
++            sort_direction: crate::SortDirection::Asc,
++            items_view: crate::StoredTurnItemsView::Summary,
++        })
++        .await?
++        .turns;
++    assert_eq!(
++        turns
++            .iter()
++            .map(|turn| (turn.turn_id.as_str(), turn.items.len()))
++            .collect::<Vec<_>>(),
++        [("first", 2), ("second", 2)]
++    );
++    Ok(())
++}
+diff --git a/codex-rs/thread-store/src/local/mod.rs b/codex-rs/thread-store/src/local/mod.rs
+index 037db6a615bfac5245e57a11a4dc21a942462955..e68a0cdf37a40450f8e34a24b96ecdbc84a3164e 100644
+--- a/codex-rs/thread-store/src/local/mod.rs
++++ b/codex-rs/thread-store/src/local/mod.rs
+@@ -3,6 +3,7 @@ mod cold_split;
+ mod create_thread;
+ mod delete_thread;
+ mod helpers;
++mod history_eviction_lock;
+ mod history_revision;
+ mod list_threads;
+ mod live_writer;
+@@ -20,6 +21,7 @@ mod rollout_migration;
+ // This lands before the reader PRs that consume the shared lineage resolver.
+ #[allow(dead_code)]
+ mod rollout_lineage;
++mod sealed_history_eviction;
+ mod search_threads;
+ mod thread_attachments;
+ mod thread_history;
+diff --git a/codex-rs/thread-store/src/local/paginated_fork.rs b/codex-rs/thread-store/src/local/paginated_fork.rs
+index d93359dee957c15e64e04d9aaf3969179f7d89af..88a8d9ec1dbd30310bed3b2ccbb1a2612c18d7ac 100644
+--- a/codex-rs/thread-store/src/local/paginated_fork.rs
++++ b/codex-rs/thread-store/src/local/paginated_fork.rs
+@@ -162,6 +162,7 @@ async fn read_fork_history(
+             message: "fork lineage has no source segment".to_string(),
+         })?;
+     if !matches!(boundary, ForkBoundary::Latest) {
++        let _read = super::history_eviction_lock::read(store.config.sqlite.home()).await?;
+         for segment in lineage
+             .segments()
+             .iter()
+diff --git a/codex-rs/thread-store/src/local/revert_thread.rs b/codex-rs/thread-store/src/local/revert_thread.rs
+index 949d008ed60b5813f53f6b2148c34e83ac4f7fe4..973df88036f310ff960d2cea89811eb217e53685 100644
+--- a/codex-rs/thread-store/src/local/revert_thread.rs
++++ b/codex-rs/thread-store/src/local/revert_thread.rs
+@@ -87,6 +87,7 @@ pub(super) async fn revert(
+         .then_some(current_rollout.rollout_id);
+     let history_base = lineage
+         .read_with_fallback(store, |mut lineage| async move {
++            let _read = super::history_eviction_lock::read(store.config.sqlite.home()).await?;
+             for segment in &mut lineage.segments {
+                 if Some(segment.rollout_id()) == standalone_rollout_id {
+                     segment.rollout_path = codex_rollout::materialize_rollout_for_reference(
+diff --git a/codex-rs/thread-store/src/local/rollout_lineage.rs b/codex-rs/thread-store/src/local/rollout_lineage.rs
+index 7d14f446728c2dc1f18a742cecca2c15e458d602..ed43efb20f614d625462044f2aeb810b995a32fd 100644
+--- a/codex-rs/thread-store/src/local/rollout_lineage.rs
++++ b/codex-rs/thread-store/src/local/rollout_lineage.rs
+@@ -155,8 +155,10 @@ async fn managed_ancestor_path(
+     (codex_rollout::rollout_id_from_path(&path) == Some(rollout_id)).then_some(path)
+ }
+
++#[derive(PartialEq, Eq)]
+ struct RolloutBounds {
+     owner: ThreadId,
++    subagent_history_start_ordinal: Option<u64>,
+     start_ordinal: u64,
+     parent: Option<HistoryPosition>,
+     hides_parent: bool,
+@@ -337,6 +339,7 @@ impl RolloutBounds {
+         let Some(base) = meta.meta.history_base else {
+             return Ok(RolloutBounds {
+                 owner: meta.meta.id,
++                subagent_history_start_ordinal: meta.meta.subagent_history_start_ordinal,
+                 start_ordinal: 1,
+                 parent: None,
+                 hides_parent: false,
+@@ -352,6 +355,7 @@ impl RolloutBounds {
+                 .is_some_and(|end| base.end_ordinal_exclusive <= end);
+         Ok(RolloutBounds {
+             owner: meta.meta.id,
++            subagent_history_start_ordinal: meta.meta.subagent_history_start_ordinal,
+             start_ordinal,
+             parent: Some(base),
+             hides_parent,
+diff --git a/codex-rs/thread-store/src/local/rollout_lineage/ancestor_reads.rs b/codex-rs/thread-store/src/local/rollout_lineage/ancestor_reads.rs
+index 0dd543014bcb85b0e014ea721793530c380dbcd8..2731aec14a1ad876d511f1a68f15f0029ff58d39 100644
+--- a/codex-rs/thread-store/src/local/rollout_lineage/ancestor_reads.rs
++++ b/codex-rs/thread-store/src/local/rollout_lineage/ancestor_reads.rs
+@@ -88,6 +88,66 @@ impl AncestorReads {
+     }
+ }
+
++impl super::RolloutLineageSegment {
++    /// Rebuild the prefix this fork inherited, including from a second managed
++    /// copy when the first one cannot supply its bookmarked bytes.
++    pub(in crate::local) async fn project_prefix(
++        &self,
++        store: &LocalThreadStore,
++        end: HistoryPosition,
++    ) -> ThreadStoreResult<()> {
++        let path = &self.rollout_path;
++        let project = |path: PathBuf| async move {
++            let reads = AncestorReads::new(HashMap::from([(path.clone(), (end, self.rollout_id))]));
++            let result =
++                super::super::thread_history_materialization::materialize_to_sqlite_with_reads(
++                    store,
++                    self.rollout_id,
++                    &path,
++                    &reads,
++                )
++                .await;
++            (result, reads)
++        };
++        let (result, reads) = project(path.clone()).await;
++        let Err(error) = result else { return Ok(()) };
++        if reads
++            .0
++            .as_ref()
++            .and_then(|tracked| tracked.failed_path.get())
++            .is_none()
++        {
++            return Err(error);
++        }
++        let original = super::RolloutBounds::read(path, self.rollout_id, None)
++            .await
++            .map_err(|_| error.clone())?;
++        let failed = FailedAncestor {
++            path: tokio::fs::canonicalize(path)
++                .await
++                .unwrap_or_else(|_| path.clone()),
++            owner: original.owner,
++            error: error.clone(),
++        };
++        let (alternate, bounds) = super::resolve_ancestor_candidate(
++            store,
++            self.rollout_id,
++            self.rollout_id,
++            super::LineageResolutionMode::HistoryPage,
++            None,
++            Some(&failed),
++        )
++        .await
++        .map_err(|_| error.clone())?;
++        // This lazy page already chose its lineage and subagent visibility
++        // boundary. An alternate must describe the same visible range.
++        if bounds != original {
++            return Err(error);
++        }
++        project(alternate).await.0.map_err(|_| error)
++    }
++}
++
+ impl RolloutLineage {
+     /// A failed ancestor read can select another copy. An alternate may name a different
+     /// parent, so resolve its lineage before retrying the read.
+diff --git a/codex-rs/thread-store/src/local/rollout_lineage/walk.rs b/codex-rs/thread-store/src/local/rollout_lineage/walk.rs
+index fafe4227e23aeb545e30b2c98a8cf77c119106a3..8950d390336c7bb83831def4ac55448a76a47aac 100644
+--- a/codex-rs/thread-store/src/local/rollout_lineage/walk.rs
++++ b/codex-rs/thread-store/src/local/rollout_lineage/walk.rs
+@@ -73,6 +73,10 @@ impl<'a> LineageWalk<'a> {
+         )
+     }
+
++    pub(in crate::local) fn store(&self) -> &'a LocalThreadStore {
++        self.store
++    }
++
+     /// Opens all remaining ancestors, oldest first in the resulting lineage.
+     pub(in crate::local) async fn finish(mut self) -> ThreadStoreResult<RolloutLineage> {
+         self.resolve_all().await?;
+diff --git a/codex-rs/thread-store/src/local/rollout_migration.rs b/codex-rs/thread-store/src/local/rollout_migration.rs
+index e4ae78b320ebfda189b915d5bf971dacc32b26f9..4616257b376afa4eca02af7b0480a6901439540c 100644
+--- a/codex-rs/thread-store/src/local/rollout_migration.rs
++++ b/codex-rs/thread-store/src/local/rollout_migration.rs
+@@ -1351,7 +1351,7 @@ async fn find_rollout_paths(root: &Path) -> ThreadStoreResult<Vec<PathBuf>> {
+     Ok(paths)
+ }
+
+-async fn find_all_rollout_paths(codex_home: &Path) -> ThreadStoreResult<Vec<PathBuf>> {
++pub(super) async fn find_all_rollout_paths(codex_home: &Path) -> ThreadStoreResult<Vec<PathBuf>> {
+     let mut paths = find_rollout_paths(&codex_home.join(codex_rollout::SESSIONS_SUBDIR)).await?;
+     paths.extend(
+         find_rollout_paths(&codex_home.join(codex_rollout::ARCHIVED_SESSIONS_SUBDIR)).await?,
+diff --git a/codex-rs/thread-store/src/local/thread_history.rs b/codex-rs/thread-store/src/local/thread_history.rs
+index bf3970008960fe2a8177abe7db2ef6dd16958fd6..d973457ba3d26bd36fb877aecc1ae9f83a75f23f 100644
+--- a/codex-rs/thread-store/src/local/thread_history.rs
++++ b/codex-rs/thread-store/src/local/thread_history.rs
+@@ -13,6 +13,7 @@ use crate::ThreadStoreError;
+ use crate::ThreadStoreResult;
+
+ mod page_segments;
++mod projected_items;
+ mod read;
+ mod realtime;
+ mod realtime_stream;
+@@ -430,6 +431,7 @@ SET
+         )
+     ),
+     final_agent_item_id = COALESCE(
++        CASE WHEN status = 'inProgress' THEN final_agent_item_id END,
+         (
+             SELECT item_id
+             FROM thread_items
+@@ -517,6 +519,7 @@ ON CONFLICT(thread_id, turn_id, item_id) DO UPDATE SET
+     completed_at_ms = COALESCE(thread_items.completed_at_ms, excluded.completed_at_ms),
+     item_type = excluded.item_type,
+     item_json = excluded.item_json
++WHERE excluded.updated_at_ordinal >= thread_items.updated_at_ordinal
+             "#,
+         )
+         .bind(thread_id)
+@@ -561,16 +564,22 @@ WHERE thread_id = ?
+                 sqlx::query(
+                     r#"
+ UPDATE thread_turns
+-SET final_agent_item_id = ?
+-WHERE thread_id = ?
+-  AND turn_id = ?
++SET final_agent_item_id = ?1
++WHERE thread_id = ?2
++  AND turn_id = ?3
+   AND rollout_end_ordinal IS NULL
+   AND status = 'inProgress'
++  AND (
++    final_agent_item_id IS NULL OR final_agent_item_id = ?1
++    OR EXISTS (SELECT 1 FROM thread_items WHERE thread_id = ?2 AND turn_id = ?3
++               AND item_id = thread_turns.final_agent_item_id AND rollout_ordinal <= ?4)
++  )
+                     "#,
+                 )
+                 .bind(item_id.as_str())
+                 .bind(thread_id)
+                 .bind(change.turn_id.as_str())
++                .bind(rollout_ordinal)
+                 .execute(&mut **transaction)
+                 .await
+                 .map_err(thread_history_error)?;
+diff --git a/codex-rs/thread-store/src/local/thread_history/read.rs b/codex-rs/thread-store/src/local/thread_history/read.rs
+index 0c689dd8d4e85383043be30b46763309cf29d482..395de7ff61c11a1de89c34afc00082c015da8180 100644
+--- a/codex-rs/thread-store/src/local/thread_history/read.rs
++++ b/codex-rs/thread-store/src/local/thread_history/read.rs
+@@ -113,6 +113,7 @@ pub(in crate::local) async fn list_turns(
+     .await?;
+     validate_page_size(params.page_size)?;
+     let pool = store.thread_history_db().await?;
++    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
+     let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
+     let page = page_turn_rows(
+         pool,
+@@ -191,6 +192,7 @@ pub(in crate::local) async fn list_items(
+     }
+     validate_page_size(params.page_size)?;
+     let pool = store.thread_history_db().await?;
++    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
+     let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
+     let page = page_item_rows(pool, &mut lineage, &params).await?;
+
+@@ -236,6 +238,7 @@ async fn load_inherited_summary_items(
+     lineage: &mut LineageWalk<'_>,
+     turn: &StoredTurnRow,
+ ) -> ThreadStoreResult<Vec<StoredThreadItem>> {
++    let store = lineage.store();
+     let lineage = lineage.resolve_all().await?;
+     let source = find_turn(pool, lineage.iter().rev(), turn.turn_id.as_str()).await?;
+     let Some(segment) = lineage
+@@ -244,6 +247,7 @@ async fn load_inherited_summary_items(
+     else {
+         return Ok(Vec::new());
+     };
++    super::projected_items::ensure(store, segment).await?;
+     let start_ordinal = sqlite_integer(segment.start_ordinal(), "rollout ordinal")?;
+     let end_ordinal = segment
+         .end_ordinal()
+diff --git a/codex-rs/thread-store/src/local/thread_history/realtime.rs b/codex-rs/thread-store/src/local/thread_history/realtime.rs
+index 13f78f715a206c1d323b2cc5b804c3aad6f6f1fe..e670b2d6b99339d7e90b00b5aaaf2111af06ce26 100644
+--- a/codex-rs/thread-store/src/local/thread_history/realtime.rs
++++ b/codex-rs/thread-store/src/local/thread_history/realtime.rs
+@@ -56,6 +56,7 @@ pub(in crate::local) async fn list_timeline(
+         .resolve_rollout_lineage_for_history_page(params.thread_id)
+         .await?;
+     let pool = store.thread_history_db().await?;
++    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
+     let cursor = params
+         .cursor
+         .as_deref()
+@@ -92,6 +93,7 @@ pub(in crate::local) async fn list_timeline(
+         if cursor_position.is_some_and(|position| position < segment.start_ordinal()) {
+             continue;
+         }
++        super::projected_items::ensure(store, segment).await?;
+         let upper = segment
+             .end_ordinal()
+             .map(|value| sqlite_integer(value, "rollout ordinal"))
+diff --git a/codex-rs/thread-store/src/local/thread_history/realtime_stream.rs b/codex-rs/thread-store/src/local/thread_history/realtime_stream.rs
+index 340784efbf7cafc0acec5c360b25fc2dacf5bef9..470768edce3d7fff69bef5db9176ed7d344bf351 100644
+--- a/codex-rs/thread-store/src/local/thread_history/realtime_stream.rs
++++ b/codex-rs/thread-store/src/local/thread_history/realtime_stream.rs
+@@ -65,6 +65,7 @@ pub(in crate::local) async fn list_realtime(
+ }
+
+ struct RealtimeSnapshot {
++    _eviction_lock: Option<std::fs::File>,
+     head: ThreadId,
+     projected_end: u64,
+     ranges: Vec<RealtimeRange>,
+@@ -106,6 +107,7 @@ async fn realtime_snapshot(
+             .await?;
+     // A new paginated thread can have a writer before its first durable record.
+     let mut snapshot = RealtimeSnapshot {
++        _eviction_lock: None,
+         head: resolved.as_ref().map_or(thread_id, |head| head.rollout_id),
+         projected_end: 0,
+         ranges: Vec::new(),
+@@ -119,6 +121,8 @@ async fn realtime_snapshot(
+     if resolved.is_none() {
+         return Ok(snapshot);
+     }
++    snapshot._eviction_lock =
++        Some(super::super::history_eviction_lock::read(store.config.sqlite.home()).await?);
+     let mut lineage =
+         super::super::rollout_lineage::LineageWalk::for_history_page(store, thread_id);
+     let mut depth = 0;
+@@ -138,12 +142,16 @@ async fn realtime_snapshot(
+         {
+             return Err(ThreadStoreError::Unsupported { operation });
+         }
+-        super::super::thread_history_materialization::materialize_to_sqlite(
+-            store,
+-            segment.rollout_id,
+-            &segment.rollout_path,
+-        )
+-        .await?;
++        if let Some(end) = segment.end {
++            segment.project_prefix(store, end).await?;
++        } else {
++            super::super::thread_history_materialization::materialize_to_sqlite(
++                store,
++                segment.rollout_id,
++                &segment.rollout_path,
++            )
++            .await?;
++        }
+         if depth == 0 {
+             snapshot.projected_end = super::projection_state(store, segment.rollout_id)
+                 .await?
+diff --git a/codex-rs/thread-store/src/local/thread_history/realtime_stream_tests.rs b/codex-rs/thread-store/src/local/thread_history/realtime_stream_tests.rs
+index d42c768cfaa478100fea2dd6fa20d64b9c1a630c..0c4e1aaf63077efa2c4e23c9525b064d5e4275ca 100644
+--- a/codex-rs/thread-store/src/local/thread_history/realtime_stream_tests.rs
++++ b/codex-rs/thread-store/src/local/thread_history/realtime_stream_tests.rs
+@@ -20,6 +20,7 @@ async fn single_segment_page(
+         home.path(),
+         params,
+         &RealtimeSnapshot {
++            _eviction_lock: None,
+             head,
+             projected_end,
+             ranges: vec![RealtimeRange {
+diff --git a/codex-rs/thread-store/src/local/thread_history/search.rs b/codex-rs/thread-store/src/local/thread_history/search.rs
+index 5836a44c0fbcf6116880791ea2cc77c30c9d7746..b4007581b0269f8bc86320f39a39424d1bd0f6c4 100644
+--- a/codex-rs/thread-store/src/local/thread_history/search.rs
++++ b/codex-rs/thread-store/src/local/thread_history/search.rs
+@@ -93,6 +93,7 @@ pub(in crate::local) async fn search_thread_occurrences(
+         })
+         .transpose()?;
+     let pool = store.thread_history_db().await?;
++    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
+     let mut items = Vec::with_capacity(params.page_size);
+     let mut effective_turn_ordinals = HashMap::new();
+     for (segment_index, segment) in lineage
+@@ -101,6 +102,7 @@ pub(in crate::local) async fn search_thread_occurrences(
+         .enumerate()
+         .skip(cursor_segment.unwrap_or(0))
+     {
++        super::projected_items::ensure(store, segment).await?;
+         let segment_start_ordinal = sqlite_integer(segment.start_ordinal(), "rollout ordinal")?;
+         let next_rollout_ordinal = if Some(segment_index) == cursor_segment {
+             cursor
+diff --git a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
+index 82846639a366e2bf2e832edf696b0834fca75fc9..060a9382e9a363682555ab6cc7ade9d0c3cdf3ae 100644
+--- a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
++++ b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
+@@ -91,6 +91,7 @@ pub(super) async fn page_turn_rows(
+     direction: SortDirection,
+     items_view: StoredTurnItemsView,
+ ) -> ThreadStoreResult<SegmentPage<StoredTurnRow>> {
++    let store = lineage.store();
+     let cursor = parse_cursor(cursor, requested_thread_id, CursorScope::Turns)?;
+     let ordinal_column = HistoryOrdinalColumn::Rollout;
+     let mut rows = Vec::new();
+@@ -100,6 +101,9 @@ pub(super) async fn page_turn_rows(
+             break;
+         };
+         let segment = range.segment;
++        if matches!(items_view, StoredTurnItemsView::Summary) {
++            super::projected_items::ensure(store, segment).await?;
++        }
+         let remaining = remaining_limit(page_size, rows.len())?;
+         let mut query = QueryBuilder::<Sqlite>::new("");
+         if matches!(items_view, StoredTurnItemsView::Summary) {
+@@ -256,6 +260,7 @@ pub(super) async fn page_item_rows(
+     lineage: &mut LineageWalk<'_>,
+     params: &ListItemsParams,
+ ) -> ThreadStoreResult<SegmentPage<StoredThreadItemRow>> {
++    let store = lineage.store();
+     let (cursor, anchor_item_id) = match params.position.as_ref() {
+         Some(ListItemsPosition::Cursor(cursor)) => (Some(cursor.as_str()), None),
+         Some(ListItemsPosition::ItemAnchor { item_id }) => (None, Some(item_id.as_str())),
+@@ -307,6 +312,8 @@ pub(super) async fn page_item_rows(
+         }
+         let mut anchor = None;
+         for segment in lineage.resolve_all().await?.iter().rev() {
++            super::projected_items::ensure_for_turn(store, segment, params.turn_id.as_deref())
++                .await?;
+             let mut query = QueryBuilder::<Sqlite>::new(
+                 "SELECT rollout_ordinal FROM thread_items WHERE thread_id = ",
+             );
+@@ -346,6 +353,7 @@ pub(super) async fn page_item_rows(
+             break;
+         };
+         let segment = range.segment;
++        super::projected_items::ensure_for_turn(store, segment, params.turn_id.as_deref()).await?;
+         let remaining = remaining_limit(params.page_size, rows.len())?;
+         let mut query = QueryBuilder::<Sqlite>::new(
+             r#"
+@@ -411,6 +419,7 @@ async fn page_updated_item_rows(
+     cursor: Option<&str>,
+     update_boundary: UpdateOrdinalBoundary,
+ ) -> ThreadStoreResult<SegmentPage<StoredThreadItemRow>> {
++    let store = lineage.store();
+     let cursor = parse_cursor(
+         cursor,
+         params.thread_id,
+@@ -424,6 +433,7 @@ async fn page_updated_item_rows(
+             break;
+         };
+         let segment = range.segment;
++        super::projected_items::ensure_for_turn(store, segment, params.turn_id.as_deref()).await?;
+         let remaining = remaining_limit(params.page_size, rows.len())?;
+         let mut query = QueryBuilder::<Sqlite>::new(
+             r#"
+diff --git a/codex-rs/thread-store/src/local/thread_history/split_turn_summary.rs b/codex-rs/thread-store/src/local/thread_history/split_turn_summary.rs
+index 4e9c8956cb3ad1e82a52f8dc640639ce35e8e079..cf84d61ec0ac33736152d71a8470b6a623d9c4d0 100644
+--- a/codex-rs/thread-store/src/local/thread_history/split_turn_summary.rs
++++ b/codex-rs/thread-store/src/local/thread_history/split_turn_summary.rs
+@@ -14,6 +14,7 @@ pub(super) async fn load(
+     lineage: &mut LineageWalk<'_>,
+     turn: &StoredTurnRow,
+ ) -> ThreadStoreResult<Vec<StoredThreadItem>> {
++    let store = lineage.store();
+     let mut user = None;
+     let mut final_answer = None;
+     let mut unphased_answer = None;
+@@ -24,6 +25,7 @@ pub(super) async fn load(
+         if start > turn.position.rollout_ordinal {
+             continue;
+         }
++        super::projected_items::ensure_for_turn(store, segment, Some(&turn.turn_id)).await?;
+         let end = segment
+             .end_ordinal()
+             .map(|n| sqlite_integer(n, "rollout ordinal"))
+diff --git a/codex-rs/thread-store/src/local/thread_history/turn_lookup.rs b/codex-rs/thread-store/src/local/thread_history/turn_lookup.rs
+index 22b904706c982ef700fc7c79df9d477a70690c23..694464df0536dfaba433f1cb9551dae0f27d9220 100644
+--- a/codex-rs/thread-store/src/local/thread_history/turn_lookup.rs
++++ b/codex-rs/thread-store/src/local/thread_history/turn_lookup.rs
+@@ -30,7 +30,9 @@ pub(in crate::local) async fn first_user_preview(
+     prefix: &RolloutLineage,
+ ) -> ThreadStoreResult<Option<String>> {
+     let pool = store.thread_history_db().await?;
++    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
+     for segment in prefix.for_history_page().await?.segments() {
++        super::projected_items::ensure(store, segment).await?;
+         let mut messages = sqlx::query_scalar::<_, String>(
+             r#"SELECT item_json FROM thread_items
+                WHERE thread_id = ?1 AND rollout_ordinal >= ?2 AND rollout_ordinal < ?3

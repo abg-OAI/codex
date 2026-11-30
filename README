@@ -18,6 +18,35 @@ The current product layers provide:
 - current-time context for supervisor check-ins; and
 - isolated Saffron persistence and recovery for scheduled supervisor wakes.
 
+Local history retention
+-----------------------
+
+Saffrodex keeps paginated rollout files as the durable history.
+When a thread rotates to a new segment with a complete checkpoint,
+its predecessor becomes eligible for SQLite item eviction after 24 hours.
+This also applies to segments sealed before the upgrade.
+The current segment of an idle thread stays indexed. Sealed segments retain
+turn metadata and realtime session boundaries. If a turn spans several
+segments, a middle segment without a turn summary keeps one item from
+that turn so a lookup can find it again.
+
+Set `SAFFRODEX_HISTORY_RETENTION_SECONDS` to change the retention period
+(default `86400`).
+Set `SAFFRODEX_HISTORY_SWEEP_INTERVAL_SECONDS` to change how often
+a running local store checks for eligible segments (default `3600`).
+Both variables accept positive whole seconds.
+A background sweep is due at startup if the previous sweep is old enough.
+Eviction frees database pages for SQLite to reuse.
+On local filesystems, SQLite also returns free pages to disk in small
+batches when the history database uses WAL and incremental auto-vacuum.
+It keeps 16 MiB of free pages for new writes.
+On NFS or in other journal or vacuum modes, freed pages remain reusable
+inside the database.
+
+Saffrodex rebuilds evicted item data when you page back through history.
+Stock Codex can continue a completed thread from its rollout, but its UI
+may omit evicted items until Saffrodex has rebuilt them.
+
 Repository layout
 -----------------
 
