@@ -9,7 +9,7 @@ use super::*;
 use crate::agent::types::MessageDeliveryMode;
 
 #[test]
-fn completion_delivery_choice_is_limited_to_spawned_v2_subagents() {
+fn completion_delivery_choice_is_limited_to_spawned_workers_on_the_v2_runtime() {
     let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
         parent_thread_id: ThreadId::new(),
         depth: 1,
@@ -19,6 +19,7 @@ fn completion_delivery_choice_is_limited_to_spawned_v2_subagents() {
     });
 
     assert!(can_choose_delivery(MultiAgentVersion::V2, &source));
+    assert!(can_choose_delivery(MultiAgentVersion::V3, &source));
     assert!(!can_choose_delivery(MultiAgentVersion::V1, &source));
     assert!(!can_choose_delivery(
         MultiAgentVersion::V2,

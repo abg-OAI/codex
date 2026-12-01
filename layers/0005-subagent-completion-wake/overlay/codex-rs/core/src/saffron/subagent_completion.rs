@@ -1,6 +1,6 @@
 //! Keeps parent sessions resident while spawned subagents can still hand off results.
 //!
-//! A spawned MultiAgentV2 turn finishes by sending terminal mail to its direct
+//! A spawned turn on the V2 runtime finishes by sending terminal mail to its direct
 //! parent. The app server may otherwise unload an idle, unsubscribed ancestor
 //! before that mail reaches the parent's mailbox. This registry gives each
 //! running child turn and queued triggering handoff a reference-counted lease
@@ -48,12 +48,12 @@ pub(crate) enum CompletionDelivery {
     DeferToParent,
 }
 
-/// Reports whether one turn can control the V2 terminal handoff.
+/// Reports whether a spawned worker can control its terminal handoff.
 pub(crate) fn can_choose_delivery(
     multi_agent_version: MultiAgentVersion,
     source: &SessionSource,
 ) -> bool {
-    multi_agent_version == MultiAgentVersion::V2
+    multi_agent_version.uses_v2_runtime()
         && matches!(
             source,
             SessionSource::SubAgent(SubAgentSource::ThreadSpawn {

@@ -776,18 +776,18 @@ index c0ffb0290c5a19e6998cda00d1fb2af2c2cd7f83..962b67a921a8abd18a2c61cafb587051
      app_server.shutdown().await?;
      proxy.await??;
 diff --git a/codex-rs/tui/src/app/transcript_export.rs b/codex-rs/tui/src/app/transcript_export.rs
-index 00775bba50a642025f173fd679f7116b21c81bd9..ff47fc2bf091a0ba488091bd5add2a9e836ce76a 100644
+index ff50339b3e7649099748d9dfdf8452b490c77a5c..0e65141e114134b24c60e14a2409404e349d3951 100644
 --- a/codex-rs/tui/src/app/transcript_export.rs
 +++ b/codex-rs/tui/src/app/transcript_export.rs
-@@ -5,7 +5,6 @@ use std::path::Path;
- use std::path::PathBuf;
- use std::sync::Arc;
-
+@@ -9,7 +9,6 @@ use std::sync::Arc;
+ use cap_fs_ext::DirExt;
+ use cap_fs_ext::MetadataExt;
+ use cap_std::fs::Dir;
 -use codex_app_server_client::TypedRequestError;
  use codex_app_server_protocol::ThreadItemPayload;
  use codex_app_server_protocol::Turn;
  use codex_protocol::ThreadId;
-@@ -15,7 +14,6 @@ use super::App;
+@@ -19,7 +18,6 @@ use super::App;
  use crate::app_event::TranscriptExportDestination;
  use crate::app_server_session::AppServerSession;
  use crate::app_server_session::HistoryHydrationScope;
@@ -795,7 +795,7 @@ index 00775bba50a642025f173fd679f7116b21c81bd9..ff47fc2bf091a0ba488091bd5add2a9e
  use crate::history_cell::AgentMarkdownCell;
  use crate::history_cell::HistoryCell;
  use crate::history_cell::PlainHistoryCell;
-@@ -92,7 +90,7 @@ pub(super) async fn load_export_transcript(
+@@ -109,7 +107,7 @@ pub(super) async fn load_export_transcript(
      if thread.ephemeral {
          return Ok(visible_transcript);
      }
@@ -804,7 +804,7 @@ index 00775bba50a642025f173fd679f7116b21c81bd9..ff47fc2bf091a0ba488091bd5add2a9e
          .hydrate_initial_thread_history(
              &mut thread,
              /*turn_cursor*/ None,
-@@ -102,23 +100,7 @@ pub(super) async fn load_export_transcript(
+@@ -119,23 +117,7 @@ pub(super) async fn load_export_transcript(
              HistoryHydrationScope::Complete,
          )
          .await
@@ -830,10 +830,10 @@ index 00775bba50a642025f173fd679f7116b21c81bd9..ff47fc2bf091a0ba488091bd5add2a9e
      for item in visible_export_items(thread.turns) {
          if let Some(cell) = export_activity_cell(&item) {
 diff --git a/codex-rs/tui/src/app_server_session.rs b/codex-rs/tui/src/app_server_session.rs
-index 3c98fb3aaeec70e4d489e09a91fbaa23e4fc76bd..c992f7a8b82bf6c3a61c2b194aff9e9f6b96f983 100644
+index 3ac695e36958f562b3ca71119e3b95633655efbd..b18c9b01aab4aa79c7c722be6bb5a0f172cf604d 100644
 --- a/codex-rs/tui/src/app_server_session.rs
 +++ b/codex-rs/tui/src/app_server_session.rs
-@@ -1089,10 +1089,6 @@ impl AppServerSession {
+@@ -1148,10 +1148,6 @@ impl AppServerSession {
          self.managed_new_thread_defaults.as_ref()
      }
 
@@ -844,7 +844,7 @@ index 3c98fb3aaeec70e4d489e09a91fbaa23e4fc76bd..c992f7a8b82bf6c3a61c2b194aff9e9f
      /// Fetches the current account info without refreshing the auth token.
      ///
      /// Used by both `bootstrap` (to populate the initial UI) and `get_login_status`
-@@ -1489,17 +1485,15 @@ impl AppServerSession {
+@@ -1635,17 +1631,15 @@ impl AppServerSession {
              .check_namespace(&self.request_handle, &config.cwd)
              .await?;
          let fork_parent = match presentation {
@@ -867,9 +867,9 @@ index 3c98fb3aaeec70e4d489e09a91fbaa23e4fc76bd..c992f7a8b82bf6c3a61c2b194aff9e9f
 +            None => self.history_support == ThreadHistorySupport::Paginated,
 +        };
          let request_id = self.next_request_id();
-         let session_config = if config.model.is_none() {
-             // Avoid inferring a tier from the stale client default model.
-@@ -1562,38 +1556,13 @@ impl AppServerSession {
+         let mut launch = LaunchOverrides::for_session(&config, self.thread_params_mode());
+         let tier = match config_source {
+@@ -1726,38 +1720,13 @@ impl AppServerSession {
          }
          self.thread_tool_transport()
              .configure_mcp(&mut params.config);

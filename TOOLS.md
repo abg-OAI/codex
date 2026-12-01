@@ -163,9 +163,9 @@ The goal retains its identity, objective, budget, and accumulated usage.
 `saffron.set_completion_delivery`
 ---------------------------------
 
-Lets a spawned v2 subagent with a task path choose whether its successful
-terminal result starts a new turn for an idle parent or waits for the
-parent's next natural turn.
+Lets a spawned V2 or V3 subagent with a task path choose whether its
+successful result starts a turn for an idle parent or waits for the
+parent's next turn.
 The default is `wake_parent`; failures and abnormal termination always wake
 the parent.
 
