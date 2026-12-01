@@ -450,7 +450,7 @@ index f1b10840d1e516a063749c59d7ba60880b496722..adbcdcb039d427d59d3af74b2804dc8f
 +        .expect("hidden helpers should not consume agent capacity");
 +}
 diff --git a/codex-rs/core/src/agent/control/spawn.rs b/codex-rs/core/src/agent/control/spawn.rs
-index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790738624ee 100644
+index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240c282d26f 100644
 --- a/codex-rs/core/src/agent/control/spawn.rs
 +++ b/codex-rs/core/src/agent/control/spawn.rs
 @@ -26,6 +26,7 @@ use codex_protocol::protocol::EnvironmentConfigState;
@@ -461,7 +461,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
  use std::time::Instant;
  use tracing::Instrument;
  use tracing::instrument::WithSubscriber;
-@@ -218,11 +219,33 @@ impl LocalAgentControl {
+@@ -216,11 +217,33 @@ impl LocalAgentControl {
              SpawnInitialInput::UserInput(initial_input),
              session_source,
              SpawnAgentOptions::default(),
@@ -495,7 +495,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
      fn validate_loaded_v2_child(
          &self,
          thread: &CodexThread,
-@@ -670,6 +693,7 @@ impl LocalAgentControl {
+@@ -675,6 +698,7 @@ impl LocalAgentControl {
          initial_input: SpawnInitialInput,
          session_source: Option<SessionSource>,
          options: SpawnAgentOptions,
@@ -503,7 +503,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
      ) -> CodexResult<(LiveAgent, ThreadConfigSnapshot)> {
          let membership = self.runtime.admit_start()?;
          let spawn_started_at = Instant::now();
-@@ -680,6 +704,7 @@ impl LocalAgentControl {
+@@ -685,6 +709,7 @@ impl LocalAgentControl {
              .as_ref()
              .and_then(SessionSource::parent_thread_id)
              .or(options.parent_thread_id);
@@ -511,7 +511,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
          let multi_agent_version = state
              .effective_multi_agent_version_for_spawn(
                  &InitialHistory::New,
-@@ -690,11 +715,12 @@ impl LocalAgentControl {
+@@ -695,11 +720,12 @@ impl LocalAgentControl {
              )
              .await;
          let product_sku = config.apps_mcp_product_sku.clone();
@@ -520,13 +520,13 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
              self.ensure_execution_capacity(multi_agent_version, session_source)?;
          }
          let agent_max_threads = config.effective_agent_max_threads(multi_agent_version);
--        let spawn_uses_v2_residency = multi_agent_version == MultiAgentVersion::V2
+-        let spawn_uses_v2_residency = multi_agent_version.uses_v2_runtime()
 +        let spawn_uses_v2_residency = !hidden_helper
-+            && multi_agent_version == MultiAgentVersion::V2
++            && multi_agent_version.uses_v2_runtime()
              && session_source
                  .as_ref()
                  .is_some_and(is_v2_resident_session_source);
-@@ -720,10 +746,13 @@ impl LocalAgentControl {
+@@ -725,10 +751,13 @@ impl LocalAgentControl {
          } else {
              agent_max_threads
          };
@@ -544,7 +544,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
          let inherited_environments = match &options.environments {
              Some(environments) => Some(environments.clone()),
              None => {
-@@ -762,6 +791,7 @@ impl LocalAgentControl {
+@@ -767,6 +796,7 @@ impl LocalAgentControl {
                      depth,
                      agent_path,
                      agent_role,
@@ -552,7 +552,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
                      /*preferred_agent_nickname*/ None,
                  )?;
                  (Some(session_source), agent_metadata)
-@@ -911,25 +941,29 @@ impl LocalAgentControl {
+@@ -916,25 +946,29 @@ impl LocalAgentControl {
              membership,
              SpawnOwner::Local,
          );
@@ -601,7 +601,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
          let child_create_started_at = Instant::now();
          let new_thread = state
              .spawn_child_thread(
-@@ -943,9 +977,18 @@ impl LocalAgentControl {
+@@ -948,9 +982,18 @@ impl LocalAgentControl {
              .map_err(|err| err.with_agent_context(AgentErrorContext::ChildStartup))?;
          let child_create = child_create_started_at.elapsed();
          agent_metadata.agent_id = Some(new_thread.thread_id);
@@ -623,7 +623,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
          {
              let client_metadata = match state.get_thread(*parent_thread_id).await {
                  Ok(parent_thread) => parent_thread.session.app_server_client_metadata().await,
-@@ -968,7 +1011,7 @@ impl LocalAgentControl {
+@@ -973,7 +1016,7 @@ impl LocalAgentControl {
          }
  
          let durability_wait_started_at = Instant::now();
@@ -632,7 +632,7 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
              new_thread.thread.ensure_rollout_materialized().await;
          }
          let durability_wait = edge_write + durability_wait_started_at.elapsed();
-@@ -1035,7 +1078,9 @@ impl LocalAgentControl {
+@@ -1041,7 +1084,9 @@ impl LocalAgentControl {
              Some(config) => config,
              None => new_thread.thread.config_snapshot().await,
          };
@@ -643,20 +643,20 @@ index 4eb55d8cb5978904ce76424b2216b2616d7dc8ba..dbe5629a66a1496834a6bbfe482bd790
          if let Some(residency_slot) = residency_slot {
              residency_slot.commit(new_thread.thread_id);
          }
-@@ -1044,8 +1089,10 @@ impl LocalAgentControl {
+@@ -1050,8 +1095,10 @@ impl LocalAgentControl {
          // Notify a new thread has been created. This notification will be processed by clients
          // to subscribe or drain this newly created thread.
          // TODO(jif) add helper for drain
 -        state.notify_thread_created(new_thread.thread_id);
--        if multi_agent_version != MultiAgentVersion::V2 {
+-        if !multi_agent_version.uses_v2_runtime() {
 +        if !hidden_helper {
 +            state.notify_thread_created(new_thread.thread_id);
 +        }
-+        if !hidden_helper && multi_agent_version != MultiAgentVersion::V2 {
++        if !hidden_helper && !multi_agent_version.uses_v2_runtime() {
              let child_reference = agent_metadata
                  .agent_path
                  .as_ref()
-@@ -1221,6 +1268,7 @@ impl LocalAgentControl {
+@@ -1227,6 +1274,7 @@ impl LocalAgentControl {
                  depth,
                  agent_path.or(resumed_agent_path),
                  resumed_agent_role,

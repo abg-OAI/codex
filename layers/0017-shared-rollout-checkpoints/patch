@@ -362,10 +362,10 @@ index b4b8bda7f94fccff79d7b434692bc8f26b3c22b6..64b3cd41d3bcb7234c76554f77d692a4
                      runtime_workspace_roots,
                      originator,
 diff --git a/codex-rs/thread-store/src/live_thread.rs b/codex-rs/thread-store/src/live_thread.rs
-index bb11518b5c321742acf69e2980b24e8e9e0d1963..dd74161273b091f524e9365568def5231abb911c 100644
+index 557bb52dcc59acd64efbd2f2275234e253044a7b..60d05b4bde83a290c0ad7b705d336efd0ed131e9 100644
 --- a/codex-rs/thread-store/src/live_thread.rs
 +++ b/codex-rs/thread-store/src/live_thread.rs
-@@ -43,6 +43,7 @@ pub struct LiveThread {
+@@ -46,6 +46,7 @@ pub struct LiveThread {
      thread_store: Arc<dyn ThreadStore>,
      metadata_sync: Arc<Mutex<ThreadMetadataSync>>,
      persistence_telemetry: RolloutPersistenceTelemetry,
@@ -373,17 +373,17 @@ index bb11518b5c321742acf69e2980b24e8e9e0d1963..dd74161273b091f524e9365568def523
  }
 
  /// Owns persistence acquisition and its live thread while initialization is still fallible.
-@@ -150,7 +151,9 @@ impl LiveThread {
-         let metadata_sync =
-             ThreadMetadataSync::for_create(&params, inherited_preview.as_deref()).await;
-         thread_store.create_thread(params).await?;
+@@ -176,7 +177,9 @@ impl LiveThread {
+             }
+             None => thread_store.create_thread(params).await?,
+         }
 +        let local_rollout_path = Self::subscribe_local_path(&thread_store, thread_id).await?;
          Ok(Self {
 +            local_rollout_path,
              thread_id,
              history_mode,
              thread_store,
-@@ -221,8 +224,10 @@ impl LiveThread {
+@@ -259,8 +262,10 @@ impl LiveThread {
          };
          params.history = Some(Arc::clone(&history));
          let metadata_sync = ThreadMetadataSync::for_resume(&params, metadata.as_ref());
@@ -394,7 +394,7 @@ index bb11518b5c321742acf69e2980b24e8e9e0d1963..dd74161273b091f524e9365568def523
                  thread_id,
                  history_mode,
                  thread_store,
-@@ -407,6 +412,27 @@ impl LiveThread {
+@@ -517,6 +522,27 @@ impl LiveThread {
          }
      }
 

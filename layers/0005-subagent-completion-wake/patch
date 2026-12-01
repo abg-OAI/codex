@@ -364,7 +364,7 @@ index ef64a6096dd36ed8b4b083fde8557bda313288e7..b7d989c2892ea9f6b9c2a7504244221e
                  communication,
                  AgentCommunicationContext::new(AgentCommunicationKind::Result, outcome.thread_id),
 diff --git a/codex-rs/core/src/agent/control/execution.rs b/codex-rs/core/src/agent/control/execution.rs
-index 513c8b7bb68643cf87d8a32d592a8e7991ea0801..a40636fae1f7dee95924a2d9d6d6d6e55e52b1b8 100644
+index c3b304e85191689ae8c81623d8fad20c74ece750..a7ae0bfa633dfc8f2ab8470baaff8b1e7823bc54 100644
 --- a/codex-rs/core/src/agent/control/execution.rs
 +++ b/codex-rs/core/src/agent/control/execution.rs
 @@ -3,6 +3,7 @@
@@ -380,14 +380,14 @@ index 513c8b7bb68643cf87d8a32d592a8e7991ea0801..a40636fae1f7dee95924a2d9d6d6d6e5
          self.execution_guard(multi_agent_version, session_source)
      }
 +
-+    /// Retains the ancestor chain required for a spawned V2 turn's terminal handoff.
++    /// Retains the ancestor chain required for a spawned worker's terminal handoff.
 +    pub(crate) fn ancestor_turn_retention_guard(
 +        &self,
 +        multi_agent_version: MultiAgentVersion,
 +        session_source: &SessionSource,
 +        thread_id: codex_protocol::ThreadId,
 +    ) -> Option<AncestorTurnRetentionGuard> {
-+        if multi_agent_version != MultiAgentVersion::V2
++        if !multi_agent_version.uses_v2_runtime()
 +            || self.runtime.registry.is_hidden_thread(thread_id)
 +        {
 +            return None;
@@ -587,7 +587,7 @@ index 5cd4a4b9755e8252bd27efb88b6b4b8b8b336d94..0f5743496116d2f25160e30b2ad6b74b
                      context,
                      start_options,
 diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
-index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf138f33d1 100644
+index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92a1778a44 100644
 --- a/codex-rs/core/src/agent/control_tests.rs
 +++ b/codex-rs/core/src/agent/control_tests.rs
 @@ -30,9 +30,11 @@ use crate::context::SubagentNotification;
@@ -602,7 +602,7 @@ index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf
  use crate::thread_manager::StartThreadOptions;
  use crate::tools::context::ToolCallSource;
  use crate::tools::context::ToolInvocation;
-@@ -121,6 +123,7 @@ use std::task::Context;
+@@ -122,6 +124,7 @@ use std::task::Context;
  use std::task::Poll;
  use std::task::Waker;
  use tempfile::TempDir;
@@ -610,7 +610,7 @@ index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf
  use tokio::time::Duration;
  use tokio::time::sleep;
  use tokio::time::timeout;
-@@ -279,6 +282,13 @@ struct AgentControlHarness {
+@@ -280,6 +283,13 @@ struct AgentControlHarness {
      control: LocalAgentControl,
  }
  
@@ -624,7 +624,7 @@ index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf
  impl AgentControlHarness {
      async fn new() -> Self {
          let (home, config) = test_config().await;
-@@ -1041,6 +1051,7 @@ async fn send_inter_agent_communication_without_turn_queues_message_without_trig
+@@ -1040,6 +1050,7 @@ async fn send_inter_agent_communication_without_turn_queues_message_without_trig
          Op::InterAgentCommunication {
              communication: communication.clone(),
              start_options: Default::default(),
@@ -632,7 +632,7 @@ index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf
          },
      );
      let captured = harness
-@@ -1073,6 +1084,315 @@ async fn send_inter_agent_communication_without_turn_queues_message_without_trig
+@@ -1072,6 +1083,315 @@ async fn send_inter_agent_communication_without_turn_queues_message_without_trig
      ));
  }
  
@@ -956,7 +956,7 @@ index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf
          },
      );
      let captured = harness
-@@ -4513,6 +4834,448 @@ fn terminal_result_writes_require_confirmation_after_the_parent_claims_mail() {
+@@ -4529,6 +4850,450 @@ fn terminal_result_writes_require_confirmation_after_the_parent_claims_mail() {
      assert_eq!(count.load(std::sync::atomic::Ordering::Acquire), 1);
  }
  
@@ -1284,8 +1284,10 @@ index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf
 +        .await;
 +}
 +
++#[test_case::test_case(MultiAgentVersion::V2; "v2")]
++#[test_case::test_case(MultiAgentVersion::V3; "v3")]
 +#[tokio::test]
-+async fn idle_parent_reports_descendant_turn_retention() {
++async fn idle_parent_reports_descendant_turn_retention(version: MultiAgentVersion) {
 +    let harness = AgentControlHarness::new().await;
 +    let (root_thread_id, root_thread) = harness.start_thread().await;
 +    let control = root_thread
@@ -1314,7 +1316,7 @@ index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf
 +        agent_role: None,
 +    });
 +    let guard = control
-+        .ancestor_turn_retention_guard(MultiAgentVersion::V2, &source, worker_thread_id)
++        .ancestor_turn_retention_guard(version, &source, worker_thread_id)
 +        .expect("worker turn should retain root");
 +
 +    assert!(root_thread.should_retain_while_idle().await);
@@ -1405,7 +1407,7 @@ index 9b213bb72fa29e1422441790d15774c41d98ed1f..e3452ea14058fc1ad3c5787e133aa3bf
  #[tokio::test]
  async fn multi_agent_v2_completion_queues_message_for_direct_parent() {
      let harness = AgentControlHarness::new().await;
-@@ -4580,6 +5343,7 @@ async fn multi_agent_v2_completion_queues_message_for_direct_parent() {
+@@ -4596,6 +5361,7 @@ async fn multi_agent_v2_completion_queues_message_for_direct_parent() {
                  /*trigger_turn*/ false,
              ),
              start_options: Default::default(),
@@ -1551,10 +1553,10 @@ index 63957c93264bc3f05a964c6af88e8e692b504bef..87a8b46b154f162a62d9b9db5a53f007
      goal_edit::register_root_if_available(session, turn_context, registry);
  }
 diff --git a/codex-rs/core/src/session/handlers.rs b/codex-rs/core/src/session/handlers.rs
-index 465f6a806708501ae18b85981bef4b174937dfc4..061c5026714e4c8b933cf98d8b7e1c0f4bb17ab6 100644
+index 5c0d13bb1479c5a02490397f2eae1ea19059b08f..15adca294583380e9e2b8084111865e6d3113600 100644
 --- a/codex-rs/core/src/session/handlers.rs
 +++ b/codex-rs/core/src/session/handlers.rs
-@@ -88,11 +88,37 @@ pub async fn inter_agent_communication(
+@@ -94,11 +94,37 @@ pub async fn inter_agent_communication(
      sub_id: String,
      communication: crate::PendingAgentMessage,
      start_options: codex_protocol::turn_input::TurnStartOptions,
@@ -1595,7 +1597,7 @@ index 465f6a806708501ae18b85981bef4b174937dfc4..061c5026714e4c8b933cf98d8b7e1c0f
      crate::agent_communication::emit_agent_communication_receive(&sub_id);
      if trigger_turn {
          crate::saffron::goal_supervisor::claim_root_continuation(
-@@ -108,6 +134,9 @@ pub async fn inter_agent_communication(
+@@ -114,6 +140,9 @@ pub async fn inter_agent_communication(
          sess.maybe_start_turn_for_pending_work_with_sub_id(sub_id)
              .await;
      }
@@ -1605,7 +1607,7 @@ index 465f6a806708501ae18b85981bef4b174937dfc4..061c5026714e4c8b933cf98d8b7e1c0f
  }
  
  pub async fn run_user_shell_command(
-@@ -339,7 +368,7 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
+@@ -435,7 +464,7 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
      }
      let (conversation_shutdown, ()) = tokio::join!(
          sess.conversation.shutdown(),
@@ -1614,9 +1616,17 @@ index 465f6a806708501ae18b85981bef4b174937dfc4..061c5026714e4c8b933cf98d8b7e1c0f
      );
      if let Err(err) = conversation_shutdown {
          warn!("failed to shut down realtime conversation: {err}");
-@@ -564,11 +593,11 @@ pub(super) async fn submission_loop(
+@@ -451,6 +480,7 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
+         sess.record_annotated_conversation_items(&context, context.model_info(), injected)
+             .await;
+     }
++    sess.input_queue.discard_triggering_mailbox_input().await;
+     if runtime.suspension_root().is_some() {
+         let pending: Vec<_> = sess
+             .input_queue
+@@ -675,11 +705,11 @@ pub(super) async fn submission_loop(
                          async {
-                             while let Ok(sub) = rx_sub.recv().await {
+                             while let Some(sub) = submissions.next().await {
                                  if let SubmissionOp::Protocol(op) = sub.op
 -                                    && let Op::InterAgentCommunication { communication, start_options } = *op
 +                                    && let Op::InterAgentCommunication { communication, start_options, accepted } = *op
@@ -1628,7 +1638,7 @@ index 465f6a806708501ae18b85981bef4b174937dfc4..061c5026714e4c8b933cf98d8b7e1c0f
                                  }
                              }
                          },
-@@ -836,11 +865,18 @@ pub(super) async fn submission_loop(
+@@ -964,11 +994,18 @@ pub(super) async fn submission_loop(
                  Op::InterAgentCommunication {
                      communication,
                      start_options,
@@ -1649,7 +1659,7 @@ index 465f6a806708501ae18b85981bef4b174937dfc4..061c5026714e4c8b933cf98d8b7e1c0f
                      false
                  }
                  Op::ExecApproval {
-@@ -914,6 +950,19 @@ pub(super) async fn submission_loop(
+@@ -1046,6 +1083,19 @@ pub(super) async fn submission_loop(
                      false
                  }
                  Op::Shutdown => shutdown(&sess, sub.id.clone()).await,
@@ -1670,7 +1680,7 @@ index 465f6a806708501ae18b85981bef4b174937dfc4..061c5026714e4c8b933cf98d8b7e1c0f
                      review(&sess, &config, sub.id.clone(), review_request).await;
                      false
 diff --git a/codex-rs/core/src/session/input_queue.rs b/codex-rs/core/src/session/input_queue.rs
-index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16b462e90e 100644
+index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f8417fff86de 100644
 --- a/codex-rs/core/src/session/input_queue.rs
 +++ b/codex-rs/core/src/session/input_queue.rs
 @@ -1,5 +1,6 @@
@@ -1680,23 +1690,43 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
  use crate::state::ActiveTurn;
  use crate::state::MailboxDeliveryPhase;
  use crate::state::TurnState;
-@@ -170,6 +171,7 @@ pub(crate) struct InputQueue {
- pub(crate) struct PendingMailboxCommunication {
+@@ -171,15 +172,21 @@ pub(crate) struct PendingMailboxCommunication {
      pub(crate) communication: crate::PendingAgentMessage,
      start_options: TurnStartOptions,
+     injected_after: Vec<ResponseItemEnvelope>,
 +    ancestor_turn_retention_guard: Option<AncestorTurnRetentionGuard>,
      _diagnostics_guard: GaugeGuard,
  }
  
-@@ -211,6 +213,7 @@ impl InputQueue {
-                     .map(|communication| PendingMailboxCommunication {
-                         communication,
-                         start_options: TurnStartOptions::default(),
-+                        ancestor_turn_retention_guard: None,
-                         _diagnostics_guard: PENDING_MAILBOX_MESSAGES.track(),
+ impl PendingMailboxCommunication {
+-    fn new(communication: crate::PendingAgentMessage, start_options: TurnStartOptions) -> Self {
++    fn new(
++        communication: crate::PendingAgentMessage,
++        start_options: TurnStartOptions,
++        ancestor_turn_retention_guard: Option<AncestorTurnRetentionGuard>,
++    ) -> Self {
+         Self {
+             communication,
+             start_options,
+             injected_after: Vec::new(),
++            ancestor_turn_retention_guard,
+             _diagnostics_guard: PENDING_MAILBOX_MESSAGES.track(),
+         }
+     }
+@@ -221,7 +228,11 @@ impl InputQueue {
+                     .take_mailbox(*thread_id)
+                     .into_iter()
+                     .map(|communication| {
+-                        PendingMailboxCommunication::new(communication, TurnStartOptions::default())
++                        PendingMailboxCommunication::new(
++                            communication,
++                            TurnStartOptions::default(),
++                            None,
++                        )
                      }),
              );
-@@ -244,6 +247,32 @@ impl InputQueue {
+         }
+@@ -254,6 +265,32 @@ impl InputQueue {
          &self,
          communication: crate::PendingAgentMessage,
          start_options: TurnStartOptions,
@@ -1729,15 +1759,15 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
      ) {
          let mut pending = self.mailbox_pending_mails.lock().await;
          // Mail retained while unloaded precedes new submissions to the loaded session.
-@@ -251,6 +280,7 @@ impl InputQueue {
-         pending.push_back(PendingMailboxCommunication {
+@@ -261,6 +298,7 @@ impl InputQueue {
+         pending.push_back(PendingMailboxCommunication::new(
              communication,
              start_options,
 +            ancestor_turn_retention_guard,
-             _diagnostics_guard: PENDING_MAILBOX_MESSAGES.track(),
-         });
+         ));
          self.activity_tx.send_replace(InputQueueActivity::Mailbox);
-@@ -288,6 +318,14 @@ impl InputQueue {
+     }
+@@ -327,6 +365,14 @@ impl InputQueue {
                  }))
      }
  
@@ -1752,24 +1782,29 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
      pub(crate) async fn has_trigger_turn_mailbox_items(&self) -> bool {
          self.has_mailbox_items_matching(|mail| mail.trigger_turn)
              .await
-@@ -310,6 +348,26 @@ impl InputQueue {
+@@ -349,6 +395,31 @@ impl InputQueue {
          pending.drain(..).collect()
      }
  
 +    /// Drains mail that should wait for a naturally started turn.
 +    ///
-+    /// Triggering mail remains queued for the pending-work scheduler, including
-+    /// its turn-start options and any ancestor-retention lease.
++    /// Triggering mail, its ancestor lease, and corrections queued behind it stay
++    /// with the scheduler even when a natural turn takes intervening queue-only mail.
 +    pub(crate) async fn drain_queue_only_mailbox_input_items(&self) -> Vec<TurnInput> {
 +        let mut pending_mails = self.mailbox_pending_mails.lock().await;
 +        self.read_mailbox(&mut pending_mails);
 +        let mut queue_only = Vec::new();
 +        let mut triggering = VecDeque::new();
-+        while let Some(mail) = pending_mails.pop_front() {
++        while let Some(mut mail) = pending_mails.pop_front() {
 +            if mail.communication.trigger_turn {
 +                triggering.push_back(mail);
 +            } else {
 +                queue_only.push(TurnInput::InterAgentCommunication(mail.communication));
++                if let Some(followup) = triggering.back_mut() {
++                    followup.injected_after.append(&mut mail.injected_after);
++                } else {
++                    queue_only.extend(mail.injected_after.into_iter().map(TurnInput::ResponseItem));
++                }
 +            }
 +        }
 +        *pending_mails = triggering;
@@ -1779,7 +1814,7 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
      pub(crate) async fn pending_wake_options(&self) -> Option<TurnStartOptions> {
          let mut mails = self.mailbox_pending_mails.lock().await;
          self.read_mailbox(&mut mails);
-@@ -351,11 +409,35 @@ impl InputQueue {
+@@ -390,11 +461,35 @@ impl InputQueue {
      }
  
      pub(crate) async fn drain_mailbox_input_items(&self) -> (Vec<TurnInput>, TurnStartOptions) {
@@ -1815,10 +1850,10 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
          let items = pending_mails
 -            .drain(..)
 +            .into_iter()
-             .map(|mail| TurnInput::InterAgentCommunication(mail.communication))
-             .collect();
-         (items, start_options)
-@@ -405,6 +487,7 @@ impl InputQueue {
+             .flat_map(|mail| {
+                 std::iter::once(TurnInput::InterAgentCommunication(mail.communication))
+                     .chain(mail.injected_after.into_iter().map(TurnInput::ResponseItem))
+@@ -447,6 +542,7 @@ impl InputQueue {
          let pending_input = {
              let mut turn_state = active_turn.turn_state.lock().await;
              turn_state.clear_pending_waiters();
@@ -1826,15 +1861,15 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
              std::mem::take(&mut turn_state.pending_input)
          };
          // A terminal result still in the queue has no writer yet. Keep it available
-@@ -425,6 +508,7 @@ impl InputQueue {
-                 pending.push_front(PendingMailboxCommunication {
+@@ -467,6 +563,7 @@ impl InputQueue {
+                 pending.push_front(PendingMailboxCommunication::new(
                      communication,
-                     start_options: TurnStartOptions::default(),
-+                    ancestor_turn_retention_guard: None,
-                     _diagnostics_guard: PENDING_MAILBOX_MESSAGES.track(),
-                 });
+                     TurnStartOptions::default(),
++                    None,
+                 ));
              }
-@@ -523,7 +607,7 @@ impl InputQueue {
+         }
+@@ -564,7 +661,7 @@ impl InputQueue {
          &self,
          active_turn: &Mutex<Option<ActiveTurn>>,
      ) -> (Vec<InputQueueEntry>, TurnStartOptions) {
@@ -1843,7 +1878,7 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
              let mut active = active_turn.lock().await;
              match active.as_mut() {
                  Some(active_turn) => {
-@@ -535,15 +619,25 @@ impl InputQueue {
+@@ -576,15 +673,25 @@ impl InputQueue {
                      } else {
                          Vec::new()
                      };
@@ -1872,7 +1907,7 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
          let mut pending_input = pending_input;
          pending_input.extend(mailbox_items.into_iter().map(InputQueueEntry::from));
          (pending_input, start_options)
-@@ -869,6 +963,68 @@ mod tests {
+@@ -910,6 +1017,98 @@ mod tests {
          assert!(!input_queue.has_pending_mailbox_items().await);
      }
  
@@ -1905,6 +1940,36 @@ index 015936ab76bf2d1bdfd89146210051b0015b12ed..ddbb26f7e42df72b5d83e3a3f5ca1e16
 +        assert_eq!(
 +            input_queue.drain_mailbox_input_items().await.0,
 +            vec![TurnInput::InterAgentCommunication(triggering.into())]
++        );
++    }
++
++    #[tokio::test]
++    async fn natural_turn_leaves_injected_correction_after_its_followup() {
++        let input_queue = InputQueue::new();
++        let worker = AgentPath::root().join("worker").expect("worker path");
++        let followup = make_mail(AgentPath::root(), worker.clone(), "check main", true);
++        let queued = make_mail(AgentPath::root(), worker.clone(), "status", false);
++        let correction = make_mail(AgentPath::root(), worker, "use release", false);
++        let correction = ResponseItemEnvelope::new(correction.to_model_input_item());
++        input_queue
++            .enqueue_mailbox_communication(followup.clone().into(), Default::default())
++            .await;
++        input_queue
++            .enqueue_mailbox_communication(queued.clone().into(), Default::default())
++            .await;
++        let mut injected = vec![correction.clone()];
++        assert!(input_queue.try_enqueue_after_followup(&mut injected).await);
++
++        assert_eq!(
++            input_queue.drain_queue_only_mailbox_input_items().await,
++            vec![TurnInput::InterAgentCommunication(queued.into())]
++        );
++        assert_eq!(
++            input_queue.drain_mailbox_input_items().await.0,
++            vec![
++                TurnInput::InterAgentCommunication(followup.into()),
++                TurnInput::ResponseItem(correction),
++            ]
 +        );
 +    }
 +
@@ -2002,7 +2067,7 @@ index ad871395687a5a0d577ff978ceb5e8ce06b3c75b..f33041fa60c794385e49dc3e40152cbc
      .await;
      Ok(TurnInputSubmission::Accepted)
 diff --git a/codex-rs/core/src/state/turn.rs b/codex-rs/core/src/state/turn.rs
-index 39b587c96bca682c37866498e523ac28c5d570b3..e7a8b4fac8a12d5126021c80a28ac2a35f286411 100644
+index 5ed5a1b70013a1c2853ae3a0f8458406533f0859..81f03e18234baad69989f68713e2499a78bf27b9 100644
 --- a/codex-rs/core/src/state/turn.rs
 +++ b/codex-rs/core/src/state/turn.rs
 @@ -21,6 +21,7 @@ use tokio::sync::oneshot;
@@ -2010,10 +2075,10 @@ index 39b587c96bca682c37866498e523ac28c5d570b3..e7a8b4fac8a12d5126021c80a28ac2a3
  use super::TurnTokenUsage;
  use crate::agent::types::AgentExecutionGuard;
 +use crate::saffron::subagent_completion::AncestorTurnRetentionGuard;
+ use crate::elicitation::PauseGuard;
  use crate::session::PendingUserInput;
  use crate::session::SamplingInterrupt;
- use crate::session::TurnInputQueue;
-@@ -96,9 +97,10 @@ pub(crate) struct RunningTask {
+@@ -98,9 +99,10 @@ pub(crate) struct RunningTask {
      pub(crate) mcp_elicitation_cancellation: CancellationToken,
      pub(crate) handle: AbortOnDropHandle<()>,
      pub(crate) turn_context: Arc<TurnContext>,
@@ -2025,7 +2090,7 @@ index 39b587c96bca682c37866498e523ac28c5d570b3..e7a8b4fac8a12d5126021c80a28ac2a3
      pub(crate) _diagnostics_guard: GaugeGuard,
      // Timer recorded when the task drops to capture the full turn duration.
      pub(crate) _timer: Option<codex_otel::Timer>,
-@@ -113,6 +115,9 @@ pub(crate) struct TurnState {
+@@ -115,6 +117,9 @@ pub(crate) struct TurnState {
      pending_elicitations: HashMap<(String, RequestId), oneshot::Sender<ElicitationResponse>>,
      pending_dynamic_tools: HashMap<String, oneshot::Sender<DynamicToolCallResult>>,
      pub(crate) pending_input: TurnInputQueue,
@@ -2057,7 +2122,7 @@ index 75cffe6d5781afefddde6b64ae9194a772a47cd8..b5ddf11e0e2ec6a130be15897ab0231b
              &input,
              &pending_input,
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a14e1f6749 100644
+index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174d4902489 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
 @@ -1,5 +1,7 @@
@@ -2068,20 +2133,20 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
  mod lifecycle;
  mod regular;
  mod review;
-@@ -102,6 +104,12 @@ pub(crate) enum InterruptedTurnHistoryMarker {
+@@ -101,6 +103,12 @@ pub(crate) enum InterruptedTurnHistoryMarker {
      Developer,
  }
  
 +#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 +enum PendingWorkAfterAbort {
 +    Restart,
-+    Discard,
++    Shutdown,
 +}
 +
  impl InterruptedTurnHistoryMarker {
      pub(crate) fn from_config_and_version(
          config: &Config,
-@@ -297,6 +305,9 @@ where
+@@ -296,6 +304,9 @@ where
      }
  }
  
@@ -2091,7 +2156,7 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
  impl Session {
      pub async fn spawn_task<T: SessionTask>(
          self: &Arc<Self>,
-@@ -403,8 +414,28 @@ impl Session {
+@@ -402,8 +413,28 @@ impl Session {
              };
          };
          debug_assert!(turn.task.is_none());
@@ -2121,7 +2186,7 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
          self.input_queue
              .extend_pending_input_for_turn_state(&turn_state, pending_items)
              .await;
-@@ -433,6 +464,12 @@ impl Session {
+@@ -432,6 +463,12 @@ impl Session {
          };
          // Native admission is synchronous, including unrestricted turns that have no guard.
          turn.admitted = host_admission.is_none();
@@ -2134,7 +2199,7 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
          let done_clone = Arc::clone(&done);
          let session = Arc::clone(self);
          let ctx = Arc::clone(&turn_context);
-@@ -552,8 +589,9 @@ impl Session {
+@@ -551,8 +588,9 @@ impl Session {
              },
              cancellation_token,
              turn_context: Arc::clone(&turn_context),
@@ -2145,7 +2210,7 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
              _diagnostics_guard: ACTIVE_TURNS.track(),
              _timer: timer,
          };
-@@ -685,7 +723,11 @@ impl Session {
+@@ -684,7 +722,11 @@ impl Session {
          async move {
              let had_active_turn = turn.is_some();
              session
@@ -2158,7 +2223,7 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
                  .await;
              if !had_active_turn {
                  session.cancel_mcp_startup();
-@@ -694,14 +736,33 @@ impl Session {
+@@ -693,14 +735,33 @@ impl Session {
      }
  
      pub async fn abort_all_tasks(self: &Arc<Self>, reason: TurnAbortReason) {
@@ -2166,11 +2231,11 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
 +            .await;
 +    }
 +
-+    /// Aborts the active turn and discards queued work before terminal teardown.
++    /// Aborts the active turn without starting a successor while shutdown saves pending input.
 +    pub(crate) async fn abort_all_tasks_for_shutdown(self: &Arc<Self>) {
 +        self.abort_all_tasks_with_pending_work(
 +            TurnAbortReason::Interrupted,
-+            PendingWorkAfterAbort::Discard,
++            PendingWorkAfterAbort::Shutdown,
 +        )
 +        .await;
 +    }
@@ -2193,26 +2258,19 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
      ) {
          let mut aborted_turn = false;
          let mut active_turn_to_clear = None;
-@@ -727,8 +788,16 @@ impl Session {
+@@ -727,7 +788,10 @@ impl Session {
              // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
              self.input_queue.clear_pending(&active_turn).await;
          }
 -        if reason == TurnAbortReason::Interrupted && aborted_turn {
--            self.maybe_start_turn_for_pending_work().await;
-+        match pending_work {
-+            PendingWorkAfterAbort::Restart
-+                if reason == TurnAbortReason::Interrupted && aborted_turn =>
-+            {
-+                self.maybe_start_turn_for_pending_work().await;
-+            }
-+            PendingWorkAfterAbort::Discard => {
-+                self.input_queue.discard_triggering_mailbox_input().await;
-+            }
-+            PendingWorkAfterAbort::Restart => {}
++        if pending_work == PendingWorkAfterAbort::Restart
++            && reason == TurnAbortReason::Interrupted
++            && aborted_turn
++        {
+             self.maybe_start_turn_for_pending_work().await;
          }
      }
- 
-@@ -813,7 +882,15 @@ impl Session {
+@@ -834,7 +898,15 @@ impl Session {
              && !self.work_budget().is_exhausted();
          let finishing = CancellationToken::new();
          let finish_recording = finishing.clone().drop_guard();
@@ -2229,7 +2287,7 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
              let mut active = self.active_turn.lock().await;
              let active_turn = active.as_mut()?;
              if !Arc::ptr_eq(&active_turn.task.as_ref()?.turn_context, &turn_context) {
-@@ -837,11 +914,13 @@ impl Session {
+@@ -858,11 +930,13 @@ impl Session {
              let initial_input = turn_context.take_initial_input();
              (
                  Arc::clone(&active_turn.turn_state),
@@ -2244,7 +2302,7 @@ index f37c6e54ba2e707f3a58b02e0c76f19d0e880d03..41d5a2097b8022c12992d9e82a8ec5a1
              )
          };
          turn_context
-@@ -1112,6 +1191,8 @@ impl Session {
+@@ -1122,6 +1196,8 @@ impl Session {
              self.send_event(turn_context.as_ref(), event).await;
          }
          drop(outcome_handoff);

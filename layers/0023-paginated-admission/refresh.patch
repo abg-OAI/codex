@@ -1448,10 +1448,10 @@ index b122aba784dfc683f3827784d9300abb05e87bca..7171bde91c116646a4177084febfb6cc
  pub fn fixed_model_catalog(
      manager: SharedModelsManager,
 diff --git a/codex-rs/core/src/thread_manager_tests.rs b/codex-rs/core/src/thread_manager_tests.rs
-index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e3901ac7cba 100644
+index c8fbe405c7356ef553e9325c7a3a8e114d5b548e..e461328c3cfc8dea1a1153288b9de8921cf4924d 100644
 --- a/codex-rs/core/src/thread_manager_tests.rs
 +++ b/codex-rs/core/src/thread_manager_tests.rs
-@@ -699,13 +699,14 @@ async fn resumed_analytics_validates_openai_destination(
+@@ -708,13 +708,14 @@ async fn resumed_analytics_validates_openai_destination(
          .expect("unshared thread manager state")
          .analytics_events_client = Some(startup_analytics);
 
@@ -1472,7 +1472,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      original.thread.ensure_rollout_materialized().await;
      original.thread.flush_rollout().await.unwrap();
      original.thread.shutdown_and_wait().await.unwrap();
-@@ -978,10 +979,7 @@ async fn thread_id_generator_applies_to_roots_children_and_forks() {
+@@ -987,10 +988,7 @@ async fn thread_id_generator_applies_to_roots_children_and_forks() {
      )
      .with_thread_id_generator(move || generated_ids[next_id.fetch_add(1, Ordering::Relaxed)]);
      let root = manager
@@ -1484,7 +1484,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
          .await
          .expect("start root thread");
      let child = root
-@@ -1010,8 +1008,18 @@ async fn thread_id_generator_applies_to_roots_children_and_forks() {
+@@ -1019,8 +1017,18 @@ async fn thread_id_generator_applies_to_roots_children_and_forks() {
          )
          .await
          .expect("spawn actual child agent");
@@ -1504,7 +1504,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
          .await
          .expect("fork root thread");
 
-@@ -1044,13 +1052,14 @@ async fn thread_id_generator_does_not_replace_resumed_thread_id() {
+@@ -1053,13 +1061,14 @@ async fn thread_id_generator_does_not_replace_resumed_thread_id() {
          Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
      )
      .with_thread_id_generator(move || original_thread_id);
@@ -1525,7 +1525,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      original.thread.ensure_rollout_materialized().await;
      original
          .thread
-@@ -1110,13 +1119,14 @@ async fn child_session_inherits_resumed_parent_auth(host_child: bool) {
+@@ -1119,13 +1128,14 @@ async fn child_session_inherits_resumed_parent_auth(host_child: bool) {
          config.codex_home.to_path_buf(),
          Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
      );
@@ -1546,7 +1546,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      original.thread.ensure_rollout_materialized().await;
      original
          .thread
-@@ -2805,6 +2815,7 @@ async fn selected_capability_roots_round_trip_through_fork() {
+@@ -2812,6 +2822,7 @@ async fn selected_capability_roots_round_trip_through_fork() {
              initial_history: InitialHistory::Forked(vec![RolloutItem::SessionMeta(Box::new(
                  SessionMetaLine {
                      meta: SessionMeta {
@@ -1554,7 +1554,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
                          selected_capability_roots: selected_roots.clone(),
                          ..SessionMeta::default()
                      },
-@@ -2900,6 +2911,7 @@ async fn selected_capability_roots_respect_startup_precedence_and_isolation() {
+@@ -2907,6 +2918,7 @@ async fn selected_capability_roots_respect_startup_precedence_and_isolation() {
                  initial_history: InitialHistory::Forked(vec![RolloutItem::SessionMeta(Box::new(
                      SessionMetaLine {
                          meta: SessionMeta {
@@ -1562,7 +1562,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
                              selected_capability_roots: vec![root("saved")],
                              ..SessionMeta::default()
                          },
-@@ -2981,9 +2993,9 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
+@@ -2988,9 +3000,9 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
      let default_cwd = config.cwd.clone();
      let mut source_config = config.clone();
      source_config.cwd = selected_cwd.clone();
@@ -1575,7 +1575,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
              environments: Some(
                  environments
                      .clone()
-@@ -2992,9 +3004,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
+@@ -2999,9 +3011,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
                      .collect(),
              ),
              ..StartThreadOptions::new(source_config)
@@ -1589,7 +1589,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      source.thread.ensure_rollout_materialized().await;
      source
          .thread
-@@ -3060,7 +3073,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
+@@ -3067,7 +3080,10 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
      let forked = manager
          .fork_legacy_thread(
              ForkSnapshot::Interrupted,
@@ -1601,7 +1601,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
              rollout_path,
          )
          .await
-@@ -3179,13 +3195,14 @@ async fn resume_active_thread_from_rollout_returns_running_thread() {
+@@ -3186,13 +3202,14 @@ async fn resume_active_thread_from_rollout_returns_running_thread() {
          /*external_time_provider*/ None,
      );
 
@@ -1622,7 +1622,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      source.thread.ensure_rollout_materialized().await;
      source
          .thread
-@@ -3248,13 +3265,14 @@ async fn resume_stopped_thread_from_rollout_spawns_new_thread() {
+@@ -3255,13 +3272,14 @@ async fn resume_stopped_thread_from_rollout_spawns_new_thread() {
          /*external_time_provider*/ None,
      );
 
@@ -1643,7 +1643,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      source.thread.ensure_rollout_materialized().await;
      source
          .thread
-@@ -3324,15 +3342,16 @@ async fn resume_stopped_thread_from_rollout_preserves_thread_source() {
+@@ -3331,15 +3349,16 @@ async fn resume_stopped_thread_from_rollout_preserves_thread_source() {
          /*external_time_provider*/ None,
      );
 
@@ -1666,7 +1666,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      source.thread.ensure_rollout_materialized().await;
      source
          .thread
-@@ -3517,7 +3536,10 @@ async fn rollout_path_resume_and_fork_read_history_through_thread_store() {
+@@ -3524,7 +3543,10 @@ async fn rollout_path_resume_and_fork_read_history_through_thread_store() {
      let forked = manager
          .fork_legacy_thread(
              ForkSnapshot::Interrupted,
@@ -1678,7 +1678,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
              rollout_path,
          )
          .await
-@@ -4155,17 +4177,18 @@ async fn interrupted_fork_snapshot_does_not_synthesize_turn_id_for_legacy_histor
+@@ -4130,37 +4152,31 @@ async fn interrupted_fork_snapshot_does_not_synthesize_turn_id_for_legacy_histor
          /*external_time_provider*/ None,
      );
 
@@ -1703,9 +1703,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      let source_path = source
          .thread
          .rollout_path()
-@@ -4178,21 +4201,11 @@ async fn interrupted_fork_snapshot_does_not_synthesize_turn_id_for_legacy_histor
-     let expected_turn_id = source_snapshot_state.active_turn_id.clone();
-     assert_eq!(expected_turn_id, None);
+         .expect("source rollout path should exist");
 
 -    let forked = manager
 -        .fork_legacy_thread(
@@ -1713,7 +1711,8 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
 -            crate::StartThreadOptions::new(config.clone()),
 -            source_path,
 -        )
--        .await
++    let source_history = RolloutRecorder::get_rollout_history(&source_path)
+         .await
 -        .expect("fork interrupted snapshot");
 -    let forked_path = forked
 -        .thread
@@ -1722,15 +1721,16 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
 -    let history = RolloutRecorder::get_rollout_history(&forked_path)
 -        .await
 -        .expect("read forked rollout history");
++        .expect("read source rollout history");
 +    let history = fork_history_from_snapshot(
 +        ForkSnapshot::Interrupted,
 +        source_history,
 +        InterruptedTurnHistoryMarker::ContextualUser,
 +    );
-     assert!(!snapshot_turn_state(&history).ends_mid_turn);
      let rollout_items: Vec<_> = history
          .get_rollout_items()
-@@ -4270,9 +4283,9 @@ async fn interrupted_fork_snapshot_preserves_explicit_turn_id() {
+         .iter()
+@@ -4237,9 +4253,9 @@ async fn interrupted_fork_snapshot_preserves_explicit_turn_metadata() {
          /*external_time_provider*/ None,
      );
 
@@ -1743,7 +1743,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
              initial_history: InitialHistory::Forked(vec![
                  RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
                      turn_attribution: None,
-@@ -4287,9 +4300,10 @@ async fn interrupted_fork_snapshot_preserves_explicit_turn_id() {
+@@ -4254,29 +4270,23 @@ async fn interrupted_fork_snapshot_preserves_explicit_turn_metadata() {
                  RolloutItem::ResponseItem(assistant_msg("partial").into()),
              ]),
              ..StartThreadOptions::new(config.clone())
@@ -1757,9 +1757,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      let source_path = source
          .thread
          .rollout_path()
-@@ -4309,21 +4323,11 @@ async fn interrupted_fork_snapshot_preserves_explicit_turn_id() {
-         },
-     );
+         .expect("source rollout path should exist");
 
 -    let forked = manager
 -        .fork_legacy_thread(
@@ -1767,7 +1765,8 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
 -            crate::StartThreadOptions::new(config.clone()),
 -            source_path,
 -        )
--        .await
++    let source_history = RolloutRecorder::get_rollout_history(&source_path)
+         .await
 -        .expect("fork interrupted snapshot");
 -    let forked_path = forked
 -        .thread
@@ -1776,6 +1775,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
 -    let history = RolloutRecorder::get_rollout_history(&forked_path)
 -        .await
 -        .expect("read forked rollout history");
++        .expect("read source rollout history");
 +    let history = fork_history_from_snapshot(
 +        ForkSnapshot::Interrupted,
 +        source_history,
@@ -1784,7 +1784,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
      let rollout_items: Vec<_> = history
          .get_rollout_items()
          .iter()
-@@ -4378,42 +4382,34 @@ async fn interrupted_fork_snapshot_uses_persisted_mid_turn_history_without_live_
+@@ -4331,38 +4341,33 @@ async fn interrupted_fork_snapshot_uses_persisted_mid_turn_history_without_live_
          /*external_time_provider*/ None,
      );
 
@@ -1811,12 +1811,7 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
          .rollout_path()
          .expect("source rollout path should exist");
 +    source.thread.shutdown_and_wait().await.unwrap();
-+    manager.remove_thread(&source.thread_id).await;
-     let source_history = RolloutRecorder::get_rollout_history(&source_path)
-         .await
-         .expect("read source rollout history");
-     assert!(snapshot_turn_state(&source_history).ends_mid_turn);
--    manager.remove_thread(&source.thread_id).await;
+     manager.remove_thread(&source.thread_id).await;
 
 -    let forked = manager
 -        .fork_legacy_thread(
@@ -1824,7 +1819,8 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
 -            crate::StartThreadOptions::new(config.clone()),
 -            source_path,
 -        )
--        .await
++    let source_history = RolloutRecorder::get_rollout_history(&source_path)
+         .await
 -        .expect("fork interrupted snapshot");
 -    let forked_path = forked
 -        .thread
@@ -1833,15 +1829,16 @@ index 66073930e6fececd7266cdc40ea9c8ecc55da55b..a369bc63ea44b43f0e886728b5474e39
 -    let history = RolloutRecorder::get_rollout_history(&forked_path)
 -        .await
 -        .expect("read forked rollout history");
++        .expect("read source rollout history");
 +    let history = fork_history_from_snapshot(
 +        ForkSnapshot::Interrupted,
 +        source_history,
 +        InterruptedTurnHistoryMarker::ContextualUser,
 +    );
-     assert!(!snapshot_turn_state(&history).ends_mid_turn);
 
      let forked_rollout_items: Vec<_> = history
-@@ -4437,22 +4433,11 @@ async fn interrupted_fork_snapshot_uses_persisted_mid_turn_history_without_live_
+         .get_rollout_items()
+@@ -4385,22 +4390,11 @@ async fn interrupted_fork_snapshot_uses_persisted_mid_turn_history_without_live_
          1,
      );
 

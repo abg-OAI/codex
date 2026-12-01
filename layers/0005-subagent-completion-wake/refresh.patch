@@ -1,24 +1,16 @@
 diff --git a/codex-rs/core/tests/suite/host_turn_admission.rs b/codex-rs/core/tests/suite/host_turn_admission.rs
-index 7de16c5f37680aba34a0ad7d32b3ffc8d30a5d4b..92b2cebcf000e6400d079a102e4be4cc144e1a24 100644
+index 6b6edcb06dd9405919a9cf9d02190acf8f8a6823..4452fc2da986f956f69151177fadaeaced68f5ab 100644
 --- a/codex-rs/core/tests/suite/host_turn_admission.rs
 +++ b/codex-rs/core/tests/suite/host_turn_admission.rs
-@@ -17,6 +17,7 @@ use codex_core::SuspendTurnOutcome;
- use codex_core::TurnAdmissionState;
+@@ -21,6 +21,7 @@ use codex_core::TurnAdmissionState;
+ use codex_core::TurnInput;
  use codex_core::TurnInputRequest;
  use codex_core::TurnInputSubmission;
 +use codex_core::TurnStartOptions;
  use codex_extension_api::ExtensionData;
  use codex_extension_api::ExtensionRegistryBuilder;
  use codex_extension_api::TurnLifecycleContributor;
-@@ -24,6 +25,7 @@ use codex_extension_api::TurnStartInput;
- use codex_extension_api::TurnStartPhase;
- use codex_features::Feature;
- use codex_history::RolloutItem;
-+use codex_protocol::AgentPath;
- use codex_protocol::dynamic_tools::DynamicToolFunctionSpec;
- use codex_protocol::dynamic_tools::DynamicToolResponse;
- use codex_protocol::dynamic_tools::DynamicToolSpec;
-@@ -31,11 +33,13 @@ use codex_protocol::error::CodexErr;
+@@ -37,6 +38,7 @@ use codex_protocol::error::CodexErr;
  use codex_protocol::error::CodexErrorDetails;
  use codex_protocol::error::Result as CodexResult;
  use codex_protocol::items::TurnItem;
@@ -26,13 +18,7 @@ index 7de16c5f37680aba34a0ad7d32b3ffc8d30a5d4b..92b2cebcf000e6400d079a102e4be4cc
  use codex_protocol::models::ResponseItem;
  use codex_protocol::models::input_text;
  use codex_protocol::protocol::AdditionalContextEntry;
- use codex_protocol::protocol::AdditionalContextKind;
- use codex_protocol::protocol::EventMsg;
-+use codex_protocol::protocol::InterAgentCommunication;
- use codex_protocol::protocol::MultiAgentVersion;
- use codex_protocol::protocol::Op;
- use codex_protocol::protocol::ReviewRequest;
-@@ -633,6 +637,82 @@ async fn suspending_root_with_host_roster_preserves_the_recoverable_prompt(
+@@ -855,6 +857,82 @@ async fn suspending_root_with_host_roster_preserves_the_recoverable_prompt(
      suspend_and_check_recoverable_prompt(&test, &server, turn_id, prompt).await
  }
 
