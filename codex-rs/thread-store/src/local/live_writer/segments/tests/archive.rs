@@ -299,3 +299,59 @@ async fn save_pages(
     realtime.cursor = Some(page.next_cursor.expect("second event"));
     Ok((turns, items, realtime, page.snapshot_end))
 }
+
+#[tokio::test]
+async fn eviction_reclaims_detached_checkpoint_segments_still_used_by_a_fork()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = TempDir::new()?;
+    let (store, parent, child, _) = write_archived_parent_and_fork(&home, 0).await?;
+    let current = store.resolve_rollout_lineage(parent, None).await?;
+    let inherited = store.resolve_rollout_lineage(child, None).await?;
+    let pool = store.thread_history_db().await?;
+    let count = |id: ThreadId| {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM thread_items WHERE thread_id = ?")
+            .bind(id.to_string())
+            .fetch_one(pool)
+    };
+    let mut detached = Vec::new();
+    for segment in inherited.segments() {
+        let id = segment.rollout_id();
+        if id != child && !current.segments().iter().any(|s| s.rollout_id() == id) {
+            detached.push((id, count(id).await?));
+        }
+    }
+    assert!(
+        !detached.is_empty(),
+        "the fork retains a former physical chain"
+    );
+    store
+        .evict_sealed_history(std::time::Duration::ZERO)
+        .await?;
+    let mut removed = 0;
+    for (id, before) in detached {
+        removed += before - count(id).await?;
+    }
+    assert!(
+        removed > 0,
+        "evict the original projections behind the consolidated archive"
+    );
+    let turns = store
+        .list_turns(crate::ListTurnsParams {
+            thread_id: child,
+            include_archived: false,
+            cursor: None,
+            page_size: 10,
+            sort_direction: crate::SortDirection::Asc,
+            items_view: crate::StoredTurnItemsView::Summary,
+        })
+        .await?
+        .turns;
+    assert_eq!(
+        turns
+            .iter()
+            .map(|turn| (turn.turn_id.as_str(), turn.items.len()))
+            .collect::<Vec<_>>(),
+        [("first", 2), ("second", 2)]
+    );
+    Ok(())
+}
