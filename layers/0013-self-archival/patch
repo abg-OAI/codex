@@ -357,10 +357,10 @@ index 62ed444935cc4f53fe51e9a18dbbfa68f520bba3..7856f1ca259aeaa32c426a61b54e6b92
              restored_turn_routing: None,
              auto_compact_window: AutoCompactWindow::new_with_ids(auto_compact_window_ids),
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index b74c988780b39f8b3af61d31692ee56650d53bc2..72cb6e61e70057936f61e555bb9387c2a6f1dbba 100644
+index 2a457cc0184fa303f8e7dd2914e2a254d758cd8c..86a33541e988dbb8c2fc9336b6cf649ff8aeaf11 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
-@@ -887,7 +887,10 @@ impl Session {
+@@ -926,7 +926,10 @@ impl Session {
                  .sampling_interrupt
                  .as_ref()
                  .is_some_and(SamplingInterrupt::is_requested);
@@ -372,9 +372,9 @@ index b74c988780b39f8b3af61d31692ee56650d53bc2..72cb6e61e70057936f61e555bb9387c2
                  let state = active_turn.turn_state.lock().await;
                  if state.accepts_mailbox_delivery_for_current_turn()
                      && !state.pending_input.is_empty()
-@@ -1178,16 +1181,25 @@ impl Session {
+@@ -1210,16 +1213,25 @@ impl Session {
+         }
          drop(outcome_handoff);
-         drop(agent_execution_guard);
          drop(ancestor_turn_retention_guard);
 +        let archival_handoff = crate::saffron::archive_self::finish(
 +            self,

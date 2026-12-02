@@ -37,3 +37,7 @@ file = "refresh-4.patch"
 [[operation]]
 [operation.patch]
 file = "refresh-5.patch"
+
+[[operation]]
+[operation.patch]
+file = "refresh-6.patch"
