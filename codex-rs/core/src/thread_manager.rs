@@ -128,6 +128,7 @@ use codex_utils_git_discovery::GitRootDiscovery;
 use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::FuturesUnordered;
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::PathBuf;
@@ -616,6 +617,9 @@ pub(crate) struct ThreadManagerState {
     // Eviction updates this registry and residency together, locking the registry first.
     pub(crate) threads: ThreadRegistry,
     guardian_policy_loader: Option<Arc<dyn GuardianPolicyLoader>>,
+    /// The first registered persistence mode belongs to the target and
+    /// survives later reloads driven by another thread's configuration.
+    thread_ephemeral_intent: std::sync::Mutex<HashMap<ThreadId, bool>>,
     shared_thread_instructions: shared_instructions::SharedThreadInstructionsProviders,
     thread_created_tx: broadcast::Sender<ThreadId>,
     thread_id_generator: ThreadIdGenerator,
@@ -720,6 +724,7 @@ impl ThreadManager {
             state: Arc::new(ThreadManagerState {
                 threads: ThreadRegistry::default(),
                 guardian_policy_loader: None,
+                thread_ephemeral_intent: std::sync::Mutex::new(HashMap::new()),
                 shared_thread_instructions: Default::default(),
                 thread_created_tx,
                 thread_id_generator: default_thread_id_generator(),
@@ -943,6 +948,7 @@ impl ThreadManager {
                 runtime_auth,
                 threads: ThreadRegistry::default(),
                 guardian_policy_loader: None,
+                thread_ephemeral_intent: std::sync::Mutex::new(HashMap::new()),
                 shared_thread_instructions: Default::default(),
                 thread_created_tx,
                 thread_id_generator: default_thread_id_generator(),
@@ -1297,7 +1303,14 @@ impl ThreadManager {
     }
 
     pub async fn get_thread(&self, thread_id: ThreadId) -> CodexResult<Arc<CodexThread>> {
-        self.state.get_thread(thread_id).await
+        let thread = self.state.get_thread(thread_id).await?;
+        if !thread.has_persistence() && self.state.is_saved_target(thread_id) {
+            thread
+                .restore_saved_thread_persistence()
+                .await
+                .map_err(thread_store_rollout_read_error)?;
+        }
+        Ok(thread)
     }
 
     /// Checks the full registry without exposing any replacement runtime.
@@ -2124,6 +2137,13 @@ impl ThreadManagerState {
         }
     }
 
+    pub(crate) fn is_saved_target(&self, thread_id: ThreadId) -> bool {
+        self.thread_ephemeral_intent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&thread_id)
+            == Some(&false)
+    }
     pub(crate) fn shared_thread_instructions_provider(
         &self,
         root_thread_id: ThreadId,
@@ -3269,6 +3289,7 @@ impl ThreadManagerState {
         registered: &AtomicBool,
     ) -> CodexResult<(NewThread, Option<ServiceTierAcceptance>)> {
         let thread_id = session.thread_id();
+        let ephemeral = session.get_config().await.ephemeral;
         let event = io.next_event().await?;
         let mut session_configured = match event {
             Event {
@@ -3345,6 +3366,11 @@ impl ThreadManagerState {
                 }) {
                     break policy_changed.to_owned();
                 }
+                self.thread_ephemeral_intent
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .entry(thread_id)
+                    .or_insert(ephemeral);
                 mcp_ema_cancellation.publish();
                 let thread = Arc::new(CodexThread::new(
                     Arc::clone(&session),
