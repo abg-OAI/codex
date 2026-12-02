@@ -1,0 +1,16 @@
+[vcs]
+commit-msg = """
+Evict cached items from sealed checkpoint segments
+
+Reclaim the SQLite payloads of aged checkpoint predecessors in bounded
+background batches. Keep the rollout and turn boundaries available so
+history queries can restore the requested items from their visible prefix.
+"""
+
+[[operation]]
+[operation.patch]
+file = "patch"
+
+[[operation]]
+[operation.overlay]
+directory = "overlay"
