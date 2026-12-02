@@ -1,0 +1,85 @@
+diff --git a/codex-rs/app-server/tests/suite/v2/thread_resume.rs b/codex-rs/app-server/tests/suite/v2/thread_resume.rs
+index 4583d81fbd9baec23f21e4291a4a6d76472df356..f642f1904bb19677dc1f9b0697ffd56fdb22048b 100644
+--- a/codex-rs/app-server/tests/suite/v2/thread_resume.rs
++++ b/codex-rs/app-server/tests/suite/v2/thread_resume.rs
+@@ -4866,14 +4866,18 @@ async fn cold_paginated_resume_restores_usage_without_loading_turns(compacted: b
+         .with_codex_home(codex_home.path())
+         .build_initialized()
+         .await?;
+-    for (method, params) in [
+-        ("thread/resume", json!({"threadId": child.thread.id})),
+-        ("thread/resume", json!({"threadId": child.thread.id})),
+-        ("thread/fork", json!({"threadId": child.thread.id})),
+-    ] {
+-        let id = app_server.send_raw_request(method, Some(params)).await?;
+-        let _: serde_json::Value = app_server.read_response(id).await?;
++    for _ in 0..2 {
++        let id = app_server
++            .send_raw_request("thread/resume", Some(json!({"threadId": child.thread.id})))
++            .await?;
++        let resumed: ThreadResumeResponse = app_server.read_response(id).await?;
++        assert!(resumed.thread.turns.is_empty());
+     }
++    let id = app_server
++        .send_raw_request("thread/fork", Some(json!({"threadId": child.thread.id})))
++        .await?;
++    let grandchild: ThreadForkResponse = app_server.read_response(id).await?;
++    assert!(grandchild.thread.turns.is_empty());
+     app_server
+         .read_stream_until_notification_message("thread/started")
+         .await?;
+diff --git a/codex-rs/core/src/session/restart_checkpoint.rs b/codex-rs/core/src/session/restart_checkpoint.rs
+index 10c7a17fcace9c4e6608aeb4fed81fc2a5c53241..4aa5de920d8b5988dad144b84423a0091cb2f381 100644
+--- a/codex-rs/core/src/session/restart_checkpoint.rs
++++ b/codex-rs/core/src/session/restart_checkpoint.rs
+@@ -27,27 +27,31 @@ impl Session {
+         {
+             return None;
+         }
+-        let _persistence = self.persistence_repair.state.lock().await;
+-        let mut items = self.restart_checkpoint_items(&state, observation_clock_floor_ms);
+-        // Cold resume derives interrupted status from the native event suffix. The
+-        // replacement history covers model items, but does not carry this lifecycle state.
+-        let latest_status = history.iter().rev().find(|item| {
+-            matches!(item,
+-            RolloutItem::EventMsg { event, .. } if agent_status_from_event(event).is_some())
++        let latest_status = history.iter().enumerate().rev().find_map(|(index, item)| {
++            let RolloutItem::EventMsg { event, .. } = item else {
++                return None;
++            };
++            agent_status_from_event(event).map(|status| (index, status))
+         });
+-        if let Some(
+-            terminal @ RolloutItem::EventMsg {
+-                event: EventMsg::TurnAborted(event),
++        // Cold resume needs an interruption after the checkpoint to restore its status.
++        // If it belongs to the frozen prefix, keep reading that prefix. Copying its
++        // event into the fork would also create a local turn in paginated history.
++        let terminal = if let Some((index, AgentStatus::Interrupted)) = latest_status {
++            if let ForkPersistence::Referenced {
++                inherited_item_count,
+                 ..
+-            },
+-        ) = latest_status
+-            && matches!(
+-                event.reason,
+-                TurnAbortReason::Interrupted | TurnAbortReason::BudgetLimited
+-            )
+-        {
+-            items.push(terminal.clone());
+-        }
++            } = self.fork_persistence
++                && index < inherited_item_count
++            {
++                return None;
++            }
++            Some(&history[index])
++        } else {
++            None
++        };
++        let _persistence = self.persistence_repair.state.lock().await;
++        let mut items = self.restart_checkpoint_items(&state, observation_clock_floor_ms);
++        items.extend(terminal.cloned());
+         Some(items)
+     }
+ }
