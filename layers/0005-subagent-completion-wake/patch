@@ -2067,7 +2067,7 @@ index ad871395687a5a0d577ff978ceb5e8ce06b3c75b..f33041fa60c794385e49dc3e40152cbc
      .await;
      Ok(TurnInputSubmission::Accepted)
 diff --git a/codex-rs/core/src/state/turn.rs b/codex-rs/core/src/state/turn.rs
-index 5ed5a1b70013a1c2853ae3a0f8458406533f0859..81f03e18234baad69989f68713e2499a78bf27b9 100644
+index 7bc06b2a213cc77a9eb23b3dc044b4954c2e9b30..400033c959647207f8f01a2469c73453ad33c037 100644
 --- a/codex-rs/core/src/state/turn.rs
 +++ b/codex-rs/core/src/state/turn.rs
 @@ -21,6 +21,7 @@ use tokio::sync::oneshot;
@@ -2078,19 +2078,21 @@ index 5ed5a1b70013a1c2853ae3a0f8458406533f0859..81f03e18234baad69989f68713e2499a
  use crate::elicitation::PauseGuard;
  use crate::session::PendingUserInput;
  use crate::session::SamplingInterrupt;
-@@ -98,9 +99,10 @@ pub(crate) struct RunningTask {
+@@ -112,11 +113,12 @@ pub(crate) struct RunningTask {
      pub(crate) mcp_elicitation_cancellation: CancellationToken,
      pub(crate) handle: AbortOnDropHandle<()>,
      pub(crate) turn_context: Arc<TurnContext>,
 -    pub(crate) _agent_execution_guard: Option<AgentExecutionGuard>,
 +    pub(crate) agent_execution_guard: Option<AgentExecutionGuard>,
+     // Drops after the execution permit on abort. The finalizer holds it until the turn clears.
+     pub(crate) slot_released: Option<tokio_util::sync::DropGuard>,
      /// Follows the task into whichever finalizer claims its terminal event.
      pub(crate) outcome_handoff: Option<TaskTrackerToken>,
 +    pub(crate) ancestor_turn_retention_guard: Option<AncestorTurnRetentionGuard>,
      pub(crate) _diagnostics_guard: GaugeGuard,
      // Timer recorded when the task drops to capture the full turn duration.
      pub(crate) _timer: Option<codex_otel::Timer>,
-@@ -115,6 +117,9 @@ pub(crate) struct TurnState {
+@@ -131,6 +133,9 @@ pub(crate) struct TurnState {
      pending_elicitations: HashMap<(String, RequestId), oneshot::Sender<ElicitationResponse>>,
      pending_dynamic_tools: HashMap<String, oneshot::Sender<DynamicToolCallResult>>,
      pub(crate) pending_input: TurnInputQueue,
@@ -2122,7 +2124,7 @@ index 75cffe6d5781afefddde6b64ae9194a772a47cd8..b5ddf11e0e2ec6a130be15897ab0231b
              &input,
              &pending_input,
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174d4902489 100644
+index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254d758cd8c 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
 @@ -1,5 +1,7 @@
@@ -2133,7 +2135,7 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
  mod lifecycle;
  mod regular;
  mod review;
-@@ -101,6 +103,12 @@ pub(crate) enum InterruptedTurnHistoryMarker {
+@@ -102,6 +104,12 @@ pub(crate) enum InterruptedTurnHistoryMarker {
      Developer,
  }
  
@@ -2146,7 +2148,7 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
  impl InterruptedTurnHistoryMarker {
      pub(crate) fn from_config_and_version(
          config: &Config,
-@@ -296,6 +304,9 @@ where
+@@ -297,6 +305,9 @@ where
      }
  }
  
@@ -2156,7 +2158,7 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
  impl Session {
      pub async fn spawn_task<T: SessionTask>(
          self: &Arc<Self>,
-@@ -402,8 +413,28 @@ impl Session {
+@@ -403,8 +414,28 @@ impl Session {
              };
          };
          debug_assert!(turn.task.is_none());
@@ -2186,7 +2188,7 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
          self.input_queue
              .extend_pending_input_for_turn_state(&turn_state, pending_items)
              .await;
-@@ -432,6 +463,12 @@ impl Session {
+@@ -440,6 +471,12 @@ impl Session {
          };
          // Native admission is synchronous, including unrestricted turns that have no guard.
          turn.admitted = host_admission.is_none();
@@ -2199,18 +2201,19 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
          let done_clone = Arc::clone(&done);
          let session = Arc::clone(self);
          let ctx = Arc::clone(&turn_context);
-@@ -551,8 +588,9 @@ impl Session {
+@@ -559,9 +596,10 @@ impl Session {
              },
              cancellation_token,
              turn_context: Arc::clone(&turn_context),
 -            _agent_execution_guard: agent_execution_guard,
 +            agent_execution_guard,
+             slot_released: self.track_worker_slot(),
              outcome_handoff,
 +            ancestor_turn_retention_guard,
              _diagnostics_guard: ACTIVE_TURNS.track(),
              _timer: timer,
          };
-@@ -684,7 +722,11 @@ impl Session {
+@@ -693,7 +731,11 @@ impl Session {
          async move {
              let had_active_turn = turn.is_some();
              session
@@ -2223,7 +2226,7 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
                  .await;
              if !had_active_turn {
                  session.cancel_mcp_startup();
-@@ -693,14 +735,33 @@ impl Session {
+@@ -702,14 +744,33 @@ impl Session {
      }
  
      pub async fn abort_all_tasks(self: &Arc<Self>, reason: TurnAbortReason) {
@@ -2258,7 +2261,7 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
      ) {
          let mut aborted_turn = false;
          let mut active_turn_to_clear = None;
-@@ -727,7 +788,10 @@ impl Session {
+@@ -736,7 +797,10 @@ impl Session {
              // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
              self.input_queue.clear_pending(&active_turn).await;
          }
@@ -2270,24 +2273,16 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
              self.maybe_start_turn_for_pending_work().await;
          }
      }
-@@ -834,7 +898,15 @@ impl Session {
-             && !self.work_budget().is_exhausted();
-         let finishing = CancellationToken::new();
-         let finish_recording = finishing.clone().drop_guard();
--        let (turn_state, unadmitted_task, initial_input, outcome_handoff, sampling_interrupted) = {
-+        let (
-+            turn_state,
-+            unadmitted_task,
-+            initial_input,
-+            outcome_handoff,
-+            sampling_interrupted,
+@@ -850,6 +914,8 @@ impl Session {
+             outcome_handoff,
+             slot_released,
+             sampling_interrupted,
 +            agent_execution_guard,
 +            ancestor_turn_retention_guard,
-+        ) = {
+         ) = {
              let mut active = self.active_turn.lock().await;
              let active_turn = active.as_mut()?;
-             if !Arc::ptr_eq(&active_turn.task.as_ref()?.turn_context, &turn_context) {
-@@ -858,11 +930,13 @@ impl Session {
+@@ -874,12 +940,14 @@ impl Session {
              let initial_input = turn_context.take_initial_input();
              (
                  Arc::clone(&active_turn.turn_state),
@@ -2296,17 +2291,24 @@ index a47b8c65af4d9fc066cb8690de0f79740a8ecc63..1e2ec3f7909db6a70360bb4b68199174
                      .then_some(task.task),
                  initial_input,
                  task.outcome_handoff,
+                 task.slot_released,
                  sampling_interrupted,
 +                task.agent_execution_guard,
 +                task.ancestor_turn_retention_guard,
              )
          };
          turn_context
-@@ -1122,6 +1196,8 @@ impl Session {
+@@ -1134,12 +1202,14 @@ impl Session {
+         }
+
+         let cleared_active_turn = self.clear_taskless_turn(&turn_state).await;
++        drop(agent_execution_guard);
+         drop(slot_released);
+         if saved_guardian_completion {
+             // The parent can request another review as soon as it receives this event.
              self.send_event(turn_context.as_ref(), event).await;
          }
          drop(outcome_handoff);
-+        drop(agent_execution_guard);
 +        drop(ancestor_turn_retention_guard);
          // A parent interrupt must not let an idle contributor restart the child.
          if cleared_active_turn && !sampling_interrupted {
