@@ -166,4 +166,4 @@ jobs:
             --config-file "${GITHUB_WORKSPACE}/.github/nextest-ci.toml" \
             -p codex-app-server \
             --test all \
-            -E 'test(saffron_goal_supervisor) or test(saffron_archive_self)'
+            -E 'test(saffron_goal_supervisor) or test(saffron_archive_self) or test(cold_paginated_resume_restores_usage_without_loading_turns)'

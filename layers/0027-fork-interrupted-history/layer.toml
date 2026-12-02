@@ -1,0 +1,16 @@
+[vcs]
+commit-msg = """
+Keep inherited interruptions out of a fork's local turns
+
+An attached thread can reference an interrupted turn without showing it
+in its own history. When forking that thread, use the referenced history
+to recover the interruption. Repeating its terminal event in a new
+checkpoint gave the fork a visible turn and attributed usage to it.
+
+Preserve the terminal event for interruptions synthesized by the fork.
+Exercise cold and warm resume, fork history, and token notifications.
+"""
+
+[[operation]]
+[operation.patch]
+file = "patch"
