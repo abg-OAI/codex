@@ -326,11 +326,11 @@ index 886c6d32aaaf7691afc1f661c0485775f2344642..eba9b601f41b652744c12c44f78f31e1
          parent_turn_id,
          root_turn_id,
 diff --git a/codex-rs/core/src/agent/control/completion.rs b/codex-rs/core/src/agent/control/completion.rs
-index ef64a6096dd36ed8b4b083fde8557bda313288e7..b7d989c2892ea9f6b9c2a7504244221ea71e9205 100644
+index 6b561a2b558eabf51b5213fbde5c08973b5e8b5b..a306bdb03712fce551748347f0812137cf43190d 100644
 --- a/codex-rs/core/src/agent/control/completion.rs
 +++ b/codex-rs/core/src/agent/control/completion.rs
 @@ -1,11 +1,12 @@
- //! Delivers terminal child results and completion activity to the agent tree.
+ //! Delivers completion activity and errors. V2 also forwards successful results.
  //!
 -//! Sessions capture terminal state; the controller owns routing and queue-only delivery.
 +//! Sessions capture terminal state; the controller owns routing and triggering delivery.
@@ -343,7 +343,7 @@ index ef64a6096dd36ed8b4b083fde8557bda313288e7..b7d989c2892ea9f6b9c2a7504244221e
  use crate::agent_communication::AgentCommunicationContext;
  use crate::agent_communication::AgentCommunicationKind;
  use crate::session_prefix::format_guardian_interruption_message;
-@@ -108,16 +109,17 @@ impl LocalAgentControl {
+@@ -112,16 +113,17 @@ impl LocalAgentControl {
              return;
          };
          let trace_message = trace.is_enabled().then(|| message.clone());
@@ -1553,10 +1553,10 @@ index 63957c93264bc3f05a964c6af88e8e692b504bef..87a8b46b154f162a62d9b9db5a53f007
      goal_edit::register_root_if_available(session, turn_context, registry);
  }
 diff --git a/codex-rs/core/src/session/handlers.rs b/codex-rs/core/src/session/handlers.rs
-index 5c0d13bb1479c5a02490397f2eae1ea19059b08f..15adca294583380e9e2b8084111865e6d3113600 100644
+index 8205465932ea3f0d38a71b9018b09ce5340abdcf..ec3c315174b238a1ba80ab031197cea80fd41730 100644
 --- a/codex-rs/core/src/session/handlers.rs
 +++ b/codex-rs/core/src/session/handlers.rs
-@@ -94,11 +94,37 @@ pub async fn inter_agent_communication(
+@@ -189,11 +189,37 @@ pub async fn inter_agent_communication(
      sub_id: String,
      communication: crate::PendingAgentMessage,
      start_options: codex_protocol::turn_input::TurnStartOptions,
@@ -1597,7 +1597,7 @@ index 5c0d13bb1479c5a02490397f2eae1ea19059b08f..15adca294583380e9e2b8084111865e6
      crate::agent_communication::emit_agent_communication_receive(&sub_id);
      if trigger_turn {
          crate::saffron::goal_supervisor::claim_root_continuation(
-@@ -114,6 +140,9 @@ pub async fn inter_agent_communication(
+@@ -209,6 +235,9 @@ pub async fn inter_agent_communication(
          sess.maybe_start_turn_for_pending_work_with_sub_id(sub_id)
              .await;
      }
@@ -1607,7 +1607,7 @@ index 5c0d13bb1479c5a02490397f2eae1ea19059b08f..15adca294583380e9e2b8084111865e6
  }
  
  pub async fn run_user_shell_command(
-@@ -435,7 +464,7 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
+@@ -504,7 +533,7 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
      }
      let (conversation_shutdown, ()) = tokio::join!(
          sess.conversation.shutdown(),
@@ -1616,15 +1616,15 @@ index 5c0d13bb1479c5a02490397f2eae1ea19059b08f..15adca294583380e9e2b8084111865e6
      );
      if let Err(err) = conversation_shutdown {
          warn!("failed to shut down realtime conversation: {err}");
-@@ -451,6 +480,7 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
-         sess.record_annotated_conversation_items(&context, context.model_info(), injected)
-             .await;
+@@ -573,6 +602,7 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
+             }
+         }
      }
 +    sess.input_queue.discard_triggering_mailbox_input().await;
-     if runtime.suspension_root().is_some() {
-         let pending: Vec<_> = sess
-             .input_queue
-@@ -675,11 +705,11 @@ pub(super) async fn submission_loop(
+     super::async_compaction::shutdown(sess).await;
+     let shell_snapshot_prewarm = sess.state.lock().await.shell_snapshot_prewarm.take();
+     if let Some(shell_snapshot_prewarm) = shell_snapshot_prewarm {
+@@ -754,11 +784,11 @@ pub(super) async fn submission_loop(
                          async {
                              while let Some(sub) = submissions.next().await {
                                  if let SubmissionOp::Protocol(op) = sub.op
@@ -1638,7 +1638,7 @@ index 5c0d13bb1479c5a02490397f2eae1ea19059b08f..15adca294583380e9e2b8084111865e6
                                  }
                              }
                          },
-@@ -964,11 +994,18 @@ pub(super) async fn submission_loop(
+@@ -1056,11 +1086,18 @@ pub(super) async fn submission_loop(
                  Op::InterAgentCommunication {
                      communication,
                      start_options,
@@ -1659,7 +1659,7 @@ index 5c0d13bb1479c5a02490397f2eae1ea19059b08f..15adca294583380e9e2b8084111865e6
                      false
                  }
                  Op::ExecApproval {
-@@ -1046,6 +1083,19 @@ pub(super) async fn submission_loop(
+@@ -1138,6 +1175,19 @@ pub(super) async fn submission_loop(
                      false
                  }
                  Op::Shutdown => shutdown(&sess, sub.id.clone()).await,

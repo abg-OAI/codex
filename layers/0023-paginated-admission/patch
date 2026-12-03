@@ -1,5 +1,5 @@
 diff --git a/codex-rs/app-server/src/external_agent_migration/session_importer.rs b/codex-rs/app-server/src/external_agent_migration/session_importer.rs
-index 069db425899e1c876a59d92b3a57e3ecf4e1c939..da856f608dd6e648591f46b1a88ba22310867ae2 100644
+index 111e488b917ce812321d35d057e6a764b14160c4..041c89f2feeaf4a21c84ad9b8b083e9bcd450d4a 100644
 --- a/codex-rs/app-server/src/external_agent_migration/session_importer.rs
 +++ b/codex-rs/app-server/src/external_agent_migration/session_importer.rs
 @@ -37,6 +37,7 @@ use codex_rollout::RolloutItem;
@@ -46,9 +46,9 @@ index 069db425899e1c876a59d92b3a57e3ecf4e1c939..da856f608dd6e648591f46b1a88ba223
 -            history_mode: ThreadHistoryMode::Legacy,
 +            history_mode,
              history_base: None,
+             last_inherited_turn_id: None,
              inherited_history_visibility: Default::default(),
-             subagent_history_start_ordinal: None,
-@@ -509,7 +523,7 @@ impl ExternalAgentSessionImporter {
+@@ -510,7 +524,7 @@ impl ExternalAgentSessionImporter {
                  memory_mode,
              },
          };
@@ -516,11 +516,11 @@ index 0db25eff2345ae9a0aaf56c77ea12689a8656d1b..df8c91bae6e5dcdc8ec077e953c8eca0
                              .thread_read(thread_id, /*include_turns*/ true)
                              .await?
 diff --git a/codex-rs/tui/src/app/resume_preparation.rs b/codex-rs/tui/src/app/resume_preparation.rs
-index 6cc5d8f81cae9f911f5a2a57f556b6979ae6a5f5..e648e1c08c259b0292b3b265fbc678c257e20270 100644
+index 7b7cbe82d494823a793efc6b6af49d40adb14b1b..fa7e13c70deff86472c9eb6a6f5eaddd81757aa3 100644
 --- a/codex-rs/tui/src/app/resume_preparation.rs
 +++ b/codex-rs/tui/src/app/resume_preparation.rs
-@@ -399,41 +399,33 @@ impl App {
-         let mut blank = self.agents_overview.blank_sessions.get(&thread_id)?.clone();
+@@ -603,41 +603,33 @@ impl App {
+             .clone();
 
          // A turn can start while this backend is parked, without the TUI seeing it.
 -        let paginated = matches!(
@@ -914,7 +914,7 @@ index 3ac695e36958f562b3ca71119e3b95633655efbd..b18c9b01aab4aa79c7c722be6bb5a0f1
              && !response.thread.ephemeral
              && let Err(error) = self
 diff --git a/codex-rs/tui/src/app_server_session/rollout_history.rs b/codex-rs/tui/src/app_server_session/rollout_history.rs
-index 730440525de860e5c0ca611d7fe40ca4327d75fd..25beb08a71a5f7f9bde807095441f0db1adc79a8 100644
+index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e433419085fb41 100644
 --- a/codex-rs/tui/src/app_server_session/rollout_history.rs
 +++ b/codex-rs/tui/src/app_server_session/rollout_history.rs
 @@ -4,17 +4,14 @@ use super::AppServerSession;
@@ -935,7 +935,7 @@ index 730440525de860e5c0ca611d7fe40ca4327d75fd..25beb08a71a5f7f9bde807095441f0db
  use codex_app_server_protocol::AskForApproval;
  use codex_app_server_protocol::ClientRequest;
  use codex_app_server_protocol::SortDirection;
-@@ -258,31 +255,28 @@ impl AppServerSession {
+@@ -270,25 +267,24 @@ impl AppServerSession {
              self.thread_tool_transport()
                  .configure_mcp(&mut params.config);
          }
@@ -973,17 +973,32 @@ index 730440525de860e5c0ca611d7fe40ca4327d75fd..25beb08a71a5f7f9bde807095441f0db
 -        let metadata = Box::pin(self.thread_read(thread_id, /*include_turns*/ false))
 -            .await
 -            .ok();
+         // Launch search is absent from the saved thread. Restore it on cold
+         // reconnects and side-chat reopens, leaving other attachments untouched.
+         if matches!(
+@@ -296,9 +292,7 @@ impl AppServerSession {
+             ResumeModelSettings::Reconnect | ResumeModelSettings::PreserveSideConversation
+         ) && self.thread_params_mode() == ThreadParamsMode::Embedded
+             && !self.uses_embedded_app_server()
+-            && metadata
+-                .as_ref()
+-                .is_some_and(|thread| thread.status == ThreadStatus::NotLoaded)
++            && metadata.status == ThreadStatus::NotLoaded
+             && let Some(layer) = config
+                 .config_layer_stack
+                 .layers_high_to_low()
+@@ -314,9 +308,7 @@ impl AppServerSession {
          // A fresh load applies managed rules. A loaded thread's sandbox summary
          // cannot confirm its proxy rules or filesystem restrictions.
          if permission_overrides.confirm_preset
--            && metadata.as_ref().is_none_or(|thread| {
--                thread.status != codex_app_server_protocol::ThreadStatus::NotLoaded
--            })
-+            && metadata.status != codex_app_server_protocol::ThreadStatus::NotLoaded
+-            && metadata
+-                .as_ref()
+-                .is_none_or(|thread| thread.status != ThreadStatus::NotLoaded)
++            && metadata.status != ThreadStatus::NotLoaded
          {
              if config.managed_network_requirements_enabled() {
                  color_eyre::eyre::bail!(
-@@ -302,47 +296,16 @@ impl AppServerSession {
+@@ -336,47 +328,16 @@ impl AppServerSession {
                  }
              }
          }
@@ -1036,10 +1051,10 @@ index 730440525de860e5c0ca611d7fe40ca4327d75fd..25beb08a71a5f7f9bde807095441f0db
 +            .map_err(|err| {
 +                bootstrap_request_error("thread/resume failed during TUI bootstrap", err)
 +            })?;
-         if permission_overrides.confirm_preset
-             && let Some(settings) =
-                 crate::resume_permissions::initial_resume_update(&config, &response)?
-@@ -361,8 +324,7 @@ impl AppServerSession {
+         // The server subscribed this connection even if we reject the payload.
+         if let Some(subscribed) = &mut self.attachment_subscribed {
+             *subscribed = true;
+@@ -400,8 +361,7 @@ impl AppServerSession {
                      request_id,
                      params: ThreadResumeParams {
                          thread_id: thread_id.to_string(),
@@ -1049,7 +1064,7 @@ index 730440525de860e5c0ca611d7fe40ca4327d75fd..25beb08a71a5f7f9bde807095441f0db
                          ..Default::default()
                      },
                  })
-@@ -373,6 +335,7 @@ impl AppServerSession {
+@@ -413,6 +373,7 @@ impl AppServerSession {
                  );
              }
          }

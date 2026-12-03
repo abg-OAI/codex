@@ -1,0 +1,23 @@
+diff --git a/codex-rs/core/src/tools/handlers/dynamic.rs b/codex-rs/core/src/tools/handlers/dynamic.rs
+index 903ec0c96c3636c70b262d129732160b8d487349..5077b647b40cff7b1a14c878f7897cf2cebb9906 100644
+--- a/codex-rs/core/src/tools/handlers/dynamic.rs
++++ b/codex-rs/core/src/tools/handlers/dynamic.rs
+@@ -26,6 +26,7 @@ use codex_protocol::items::TurnItem;
+ use codex_protocol::models::FunctionCallOutputBody;
+ use codex_protocol::models::FunctionCallOutputPayload;
+ use codex_protocol::models::ResponseInputItem;
++use codex_protocol::models::function_call_output_content_items_to_text;
+ use codex_tools::ResponsesApiNamespace;
+ use codex_tools::ResponsesApiNamespaceTool;
+ use codex_tools::ToolName;
+@@ -179,7 +180,9 @@ impl DynamicToolOutput {
+     pub(crate) fn into_text_response(self) -> (String, bool) {
+         let success = self.success_for_logging();
+         let text = match self {
+-            Self::ContentItems(output) => output.into_text(),
++            Self::ContentItems(output) => {
++                function_call_output_content_items_to_text(&output.body).unwrap_or_default()
++            }
+             Self::StructuredContent(value) => Self::native_text(&value),
+         };
+         (text, success)
