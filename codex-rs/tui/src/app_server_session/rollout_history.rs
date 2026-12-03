@@ -4,17 +4,14 @@ use super::AppServerSession;
 use super::AppServerStartedThread;
 use super::HistoryHydrationScope;
 use super::ResumeModelSettings;
-use super::ThreadHistorySupport;
 use super::ThreadParamsMode;
 use super::ThreadSettingsOwner;
 use super::bootstrap_request_error;
-use super::is_history_pagination_unsupported;
 use super::started_thread_from_resume_response;
 use super::thread_resume_params_from_config;
 use super::thread_session_state_from_thread_response;
 use crate::legacy_core::config::Config;
 use codex_app_server_client::AppServerRequestHandle;
-use codex_app_server_client::TypedRequestError;
 use codex_app_server_protocol::AskForApproval;
 use codex_app_server_protocol::ClientRequest;
 use codex_app_server_protocol::SortDirection;
@@ -270,25 +267,24 @@ impl AppServerSession {
             self.thread_tool_transport()
                 .configure_mcp(&mut params.config);
         }
-        let paginated = self.history_support == ThreadHistorySupport::Paginated;
-        let cached_legacy = paginated
-            && self
-                .history_pagination
-                .get(&thread_id)
-                .is_some_and(|state| state.history_mode == ThreadHistoryMode::Legacy);
-        // Hold the maintenance lock through a full legacy resume to prevent migration.
-        let mut rollout_maintenance_guard = if cached_legacy && self.uses_embedded_app_server() {
-            codex_rollout::try_acquire_rollout_maintenance_lock(config.codex_home.as_path())
-                .ok()
-                .flatten()
+        self.unread_revisions.remove(&thread_id);
+        let mut metadata = Box::pin(self.thread_read(thread_id, /*include_turns*/ false)).await?;
+        // A migration can finish between observing legacy history and acquiring its lock.
+        let rollout_maintenance_guard = if self.uses_embedded_app_server()
+            && metadata.history_mode == ThreadHistoryMode::Legacy
+        {
+            let guard =
+                codex_rollout::try_acquire_rollout_maintenance_lock(config.codex_home.as_path())?
+                    .ok_or_else(|| {
+                    color_eyre::eyre::eyre!(
+                        "Rollout migration is in progress. Retry resume when it finishes."
+                    )
+                })?;
+            metadata = Box::pin(self.thread_read(thread_id, /*include_turns*/ false)).await?;
+            Some(guard)
         } else {
             None
         };
-        // Capture the receipt before the resume-time history boundary. Later results are delivered live.
-        self.unread_revisions.remove(&thread_id);
-        let metadata = Box::pin(self.thread_read(thread_id, /*include_turns*/ false))
-            .await
-            .ok();
         // Launch search is absent from the saved thread. Restore it on cold
         // reconnects and side-chat reopens, leaving other attachments untouched.
         if matches!(
@@ -296,9 +292,7 @@ impl AppServerSession {
             ResumeModelSettings::Reconnect | ResumeModelSettings::PreserveSideConversation
         ) && self.thread_params_mode() == ThreadParamsMode::Embedded
             && !self.uses_embedded_app_server()
-            && metadata
-                .as_ref()
-                .is_some_and(|thread| thread.status == ThreadStatus::NotLoaded)
+            && metadata.status == ThreadStatus::NotLoaded
             && let Some(layer) = config
                 .config_layer_stack
                 .layers_high_to_low()
@@ -314,9 +308,7 @@ impl AppServerSession {
         // A fresh load applies managed rules. A loaded thread's sandbox summary
         // cannot confirm its proxy rules or filesystem restrictions.
         if permission_overrides.confirm_preset
-            && metadata
-                .as_ref()
-                .is_none_or(|thread| thread.status != ThreadStatus::NotLoaded)
+            && metadata.status != ThreadStatus::NotLoaded
         {
             if config.managed_network_requirements_enabled() {
                 color_eyre::eyre::bail!(
@@ -336,47 +328,16 @@ impl AppServerSession {
                 }
             }
         }
-        let known_legacy = cached_legacy
-            && (!self.uses_embedded_app_server()
-                || (rollout_maintenance_guard.is_some()
-                    && metadata
-                        .is_some_and(|thread| thread.history_mode == ThreadHistoryMode::Legacy)));
-        params.exclude_turns = paginated && !known_legacy;
-        if params.exclude_turns {
-            rollout_maintenance_guard = None;
-        }
+        let exclude_turns = metadata.history_mode == ThreadHistoryMode::Paginated;
+        params.exclude_turns = exclude_turns;
         let request_id = self.next_request_id();
-        let exclude_turns = params.exclude_turns;
-        let resume_response = self
+        let mut response: ThreadResumeResponse = self
             .request_handle
-            .request_typed(ClientRequest::ThreadResume {
-                request_id,
-                params: params.clone(),
-            })
-            .await;
-        drop(rollout_maintenance_guard);
-        let mut response: ThreadResumeResponse = match resume_response {
-            Ok(response) => response,
-            Err(TypedRequestError::Server { source, .. })
-                if params.exclude_turns && is_history_pagination_unsupported(&source) =>
-            {
-                self.history_support = ThreadHistorySupport::LegacyOnly;
-                params.exclude_turns = false;
-                let request_id = self.next_request_id();
-                self.request_handle
-                    .request_typed(ClientRequest::ThreadResume { request_id, params })
-                    .await
-                    .map_err(|err| {
-                        bootstrap_request_error("thread/resume failed during TUI bootstrap", err)
-                    })?
-            }
-            Err(err) => {
-                return Err(bootstrap_request_error(
-                    "thread/resume failed during TUI bootstrap",
-                    err,
-                ));
-            }
-        };
+            .request_typed(ClientRequest::ThreadResume { request_id, params })
+            .await
+            .map_err(|err| {
+                bootstrap_request_error("thread/resume failed during TUI bootstrap", err)
+            })?;
         // The server subscribed this connection even if we reject the payload.
         if let Some(subscribed) = &mut self.attachment_subscribed {
             *subscribed = true;
@@ -400,8 +361,7 @@ impl AppServerSession {
                     request_id,
                     params: ThreadResumeParams {
                         thread_id: thread_id.to_string(),
-                        exclude_turns: exclude_turns
-                            && self.history_support == ThreadHistorySupport::Paginated,
+                        exclude_turns,
                         ..Default::default()
                     },
                 })
@@ -413,6 +373,7 @@ impl AppServerSession {
                 );
             }
         }
+        drop(rollout_maintenance_guard);
         self.finish_thread_resume(
             local_settings,
             &config,
