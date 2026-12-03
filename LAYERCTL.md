@@ -7,14 +7,14 @@ Install the pinned tool with [mise](https://mise.jdx.dev/):
 
 ```sh
 mise trust
-mise install --locked github:NonLogicalDev/util.layerctl
+mise install --locked
 mise exec -- layerctl --version
 ```
 
-`mise.toml` pins the tool version.
-`mise.lock` records release archives and checksums for Linux and macOS,
-on x86_64 and ARM64.
-CI uses the official `jdx/mise-action` to install this dependency.
+mise builds the pinned layerctl version from its Go module.
+`mise.lock` records the Go toolchain archives and checksums for Linux and macOS
+on x86_64 and ARM64. CI and release workflows use the official
+`jdx/mise-action` to run the same locked installation.
 Commands below run from the definition repository unless stated otherwise.
 Python 3.11 or newer is required for the release-source reader.
 

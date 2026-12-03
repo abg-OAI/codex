@@ -68,7 +68,7 @@ Multiple patch operations can contribute to one generated commit.
 needed by every generated Saffrodex source tree.
 
 Install the pinned [standalone layerctl](https://github.com/NonLogicalDev/util.layerctl)
-with `mise install --locked github:NonLogicalDev/util.layerctl`.
+with `mise install --locked`.
 See `LAYERCTL.md` for setup, projection, layer capture, upstream advancement,
 verification, and release operations.
 

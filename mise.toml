@@ -1,2 +1,3 @@
 [tools]
-"github:NonLogicalDev/util.layerctl" = "0.1.1"
+go = "1.26"
+"go:github.com/NonLogicalDev/util.layerctl/cmd/layerctl" = "0.1.1"
