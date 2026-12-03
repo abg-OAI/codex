@@ -1,0 +1,32 @@
+diff --git a/codex-rs/core/src/session/restart_checkpoint.rs b/codex-rs/core/src/session/restart_checkpoint.rs
+index 10c7a17fcace9c4e6608aeb4fed81fc2a5c53241..25dcb7fc3ed6fab21e5132c43088f718e0db6540 100644
+--- a/codex-rs/core/src/session/restart_checkpoint.rs
++++ b/codex-rs/core/src/session/restart_checkpoint.rs
+@@ -96,6 +96,7 @@ mod tests {
+                 history_mode: ThreadHistoryMode::Paginated,
+                 subagent_history_start_ordinal: None,
+                 history_base: None,
++                last_inherited_turn_id: None,
+                 inherited_history_visibility: Default::default(),
+                 initial_window_id: ContextWindowId::new_uuid_v7(),
+                 runtime_workspace_roots: None,
+@@ -219,6 +220,7 @@ mod tests {
+                 history_mode: ThreadHistoryMode::Paginated,
+                 subagent_history_start_ordinal: None,
+                 history_base: None,
++                last_inherited_turn_id: None,
+                 inherited_history_visibility: Default::default(),
+                 initial_window_id: ContextWindowId::new_uuid_v7(),
+                 runtime_workspace_roots: None,
+diff --git a/codex-rs/thread-store/src/local/live_writer/segments/tests.rs b/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
+index aac96bcf78c65e8b7415e585be05758f1751b59c..df6e42c27c9a79cb7f2c448fb9f6f3522091525d 100644
+--- a/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
++++ b/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
+@@ -1021,6 +1021,7 @@ fn create_params(store: &LocalThreadStore, thread_id: ThreadId) -> CreateThreadP
+         multi_agent_version: None,
+         history_mode: ThreadHistoryMode::Paginated,
+         history_base: None,
++        last_inherited_turn_id: None,
+         inherited_history_visibility: Default::default(),
+         subagent_history_start_ordinal: None,
+         initial_window_id: codex_protocol::ContextWindowId::new_uuid_v7(),

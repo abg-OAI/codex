@@ -1,0 +1,100 @@
+diff --git a/codex-rs/core/src/compact_remote_v2.rs b/codex-rs/core/src/compact_remote_v2.rs
+index 9215477beef35d477ba6ef4c40d101f3221bf599..78fb684cd781db9b61a27a1a8611b1117510ec5e 100644
+--- a/codex-rs/core/src/compact_remote_v2.rs
++++ b/codex-rs/core/src/compact_remote_v2.rs
+@@ -1191,6 +1191,7 @@ mod tests {
+             &Features::with_defaults(),
+             RetainedImageBudget::Disabled,
+             &FileAudioDurations::default(),
++            &codex_protocol::AgentPath::root(),
+         );
+         assert_eq!(
+             raw(retained),
+@@ -1276,12 +1277,15 @@ mod tests {
+             internal_chat_message_metadata_passthrough: None,
+         };
+         let (history, _) = build_v2_compacted_history(
+-            vec![
+-                older_request.clone(),
+-                assignment.item.clone(),
+-                message("assistant", "Investigating the orchard export.", None),
+-            ],
+-            vec![None, assignment.metadata.clone(), None],
++            &Default::default(),
++            (
++                vec![
++                    older_request.clone(),
++                    assignment.item.clone(),
++                    message("assistant", "Investigating the orchard export.", None),
++                ],
++                vec![None, assignment.metadata.clone(), None],
++            ),
+             checkpoint.clone(),
+             /*quote_guardian_replies*/ false,
+             &Features::default(),
+@@ -1414,8 +1418,8 @@ mod tests {
+                 .map(|item| (item.item, item.metadata))
+                 .unzip();
+             (history, _) = build_v2_compacted_history(
+-                items,
+-                metadata,
++                &Default::default(),
++                (items, metadata),
+                 checkpoint.clone(),
+                 /*quote_guardian_replies*/ false,
+                 &Features::default(),
+@@ -1451,6 +1455,7 @@ mod tests {
+         let delivery =
+             crate::saffron::compaction_requests::tests::admitted_delivery("Old task.", 2);
+         let retained = truncate_retained_messages(
++            &Default::default(),
+             vec![delivery, user.clone()],
+             approx_token_count("New task."),
+             RetainedImageBudget::Disabled,
+@@ -1474,6 +1479,7 @@ mod tests {
+             internal_chat_message_metadata_passthrough: None,
+         });
+         let retained = truncate_retained_messages(
++            &Default::default(),
+             vec![user.clone(), peer],
+             20,
+             RetainedImageBudget::Disabled,
+@@ -1505,8 +1511,8 @@ mod tests {
+             internal_chat_message_metadata_passthrough: None,
+         };
+         let (history, _) = build_v2_compacted_history(
+-            vec![assignment.clone()],
+-            vec![None],
++            &Default::default(),
++            (vec![assignment.clone()], vec![None]),
+             checkpoint.clone(),
+             /*quote_guardian_replies*/ false,
+             &Features::default(),
+diff --git a/codex-rs/core/src/compact_tests.rs b/codex-rs/core/src/compact_tests.rs
+index 3979142a65c4869ce62341765c4bbc47920257b8..d818a21b6f7aab431d401c9175a77dd4c0fb5475 100644
+--- a/codex-rs/core/src/compact_tests.rs
++++ b/codex-rs/core/src/compact_tests.rs
+@@ -259,6 +259,7 @@ fn local_compaction_preserves_parent_assignment() {
+         assignment.clone(),
+     ]);
+     let compacted = build_compacted_history_with_limit(
++        &Default::default(),
+         &history,
+         "summary",
+         COMPACT_USER_MESSAGE_MAX_TOKENS,
+@@ -312,6 +313,7 @@ fn local_compaction_budget_prefers_newer_user_over_delivery() {
+         ResponseItemEnvelope::new(user_message("New task.")),
+     ];
+     let compacted = build_compacted_history_with_limit(
++        &Default::default(),
+         &history,
+         "summary",
+         approx_token_count("New task."),
+@@ -338,6 +340,7 @@ fn local_compaction_keeps_explicit_delivery_once_without_truncating_it() {
+         delivery.clone(),
+     ];
+     let compacted = build_compacted_history_with_limit(
++        &Default::default(),
+         &history,
+         "summary",
+         1,

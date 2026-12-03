@@ -1,0 +1,320 @@
+diff --git a/codex-rs/core/tests/suite/scenarios_agent_eviction_tests.rs b/codex-rs/core/tests/suite/scenarios_agent_eviction_tests.rs
+index b6f6c50260546d29c0c58dba104929968059ee5d..1e3a07f2961ab90f5a7b36e3efa4e87ec76b0fca 100644
+--- a/codex-rs/core/tests/suite/scenarios_agent_eviction_tests.rs
++++ b/codex-rs/core/tests/suite/scenarios_agent_eviction_tests.rs
+@@ -249,6 +249,15 @@ async fn idle_eviction_preserves_worker_context_for_followup(
+                 })
+                 .await?;
+             assert_eq!(outcome.await?, TurnSettingsUpdateOutcome::Applied);
++            let sends_final_answer = version == MultiAgentVersion::V2 || tool == "spawn_agent";
++            if sends_final_answer {
++                responses::mount_sse_once_match(
++                    &server,
++                    wiremock::matchers::header("thread-id", parent_id.clone()),
++                    sse(vec![ev_completed("parent-read-worker-result")]),
++                )
++                .await;
++            }
+             let events = if version == MultiAgentVersion::V3 && tool == wake_tool {
+                 // Drain while the worker is still running and the root is idle.
+                 admission.0.store(true, Ordering::SeqCst);
+@@ -260,13 +269,12 @@ async fn idle_eviction_preserves_worker_context_for_followup(
+                         "send_message",
+                         &json!({"target": "/root", "message": answer}).to_string(),
+                     ),
+-                    ev_function_call_with_namespace(
+-                        "stop",
+-                        "collaboration",
+-                        "stop_agent",
+-                        r#"{"target":"/root/worker"}"#,
++                    responses::ev_function_call(
++                        "report-fence",
++                        "client_echo",
++                        r#"{"message":"report sent"}"#,
+                     ),
+-                    ev_completed("worker-stopped"),
++                    ev_completed("worker-reported"),
+                 ]
+             } else {
+                 vec![
+@@ -291,17 +299,50 @@ async fn idle_eviction_preserves_worker_context_for_followup(
+                     },
+                 })
+                 .await?;
++            if version == MultiAgentVersion::V3 && tool == wake_tool {
++                let fence = wait_for_event_match(&child, |event| match event {
++                    EventMsg::DynamicToolCallRequest(call) => Some(call.clone()),
++                    _ => None,
++                })
++                .await;
++                assert_eq!(fence.call_id, "report-fence");
++                submit_thread_settings(&test.codex, ThreadSettingsOverrides::default()).await?;
++                assert!(!test.codex.has_active_turn().await);
++                responses::mount_sse_once_match(
++                    &server,
++                    wiremock::matchers::header("thread-id", id.to_string()),
++                    sse(vec![
++                        ev_function_call_with_namespace(
++                            "stop",
++                            "collaboration",
++                            "stop_agent",
++                            r#"{"target":"/root/worker"}"#,
++                        ),
++                        ev_completed("worker-stopped"),
++                    ]),
++                )
++                .await;
++                child
++                    .submit(Op::DynamicToolResponse {
++                        id: fence.call_id,
++                        response: DynamicToolResponse {
++                            content_items: Vec::new(),
++                            success: true,
++                        },
++                    })
++                    .await?;
++            }
+             wait_for_event(&child, |event| matches!(event, EventMsg::TurnComplete(_))).await;
+             ThreadIdle::wait(&child).await;
++            if sends_final_answer {
++                ThreadIdle::wait(&test.codex).await;
++            }
+             submit_thread_settings(&test.codex, ThreadSettingsOverrides::default()).await?;
+         }
+     }
+
+     if version == MultiAgentVersion::V3 {
+-        // The settings update fences delivery. Only reopening admission may wake the root.
+-        assert!(!test.codex.has_active_turn().await);
+-        admission.0.store(false, Ordering::SeqCst);
+-        admission.1.send_replace(());
++        // The worker's terminal result finishes admitted work and wakes the parent.
+         wake.entered.notified().await;
+         // Stop the wake before the parent reads the report, then hand off the idle tree.
+         test.codex.submit(Op::Interrupt).await?;
+@@ -317,7 +358,7 @@ async fn idle_eviction_preserves_worker_context_for_followup(
+             .expect("suspended root");
+         assert_eq!(suspended.root_turn_id, None);
+         assert_eq!(suspended.wake_root_after, None);
+-        // Only the resumed worker's explicit report should survive the interrupted wake.
++        // The parent consumed the first result. Its interrupted wake preserves the explicit report.
+         let (history, _, _) = codex_rollout::RolloutRecorder::load_rollout_items(
+             &test.codex.rollout_path().expect("root rollout"),
+         )
+@@ -335,8 +376,12 @@ async fn idle_eviction_preserves_worker_context_for_followup(
+         assert!(
+             matches!(
+                 reports.as_slice(),
+-                [[_, AgentMessageInputContent::EncryptedContent { encrypted_content }]]
+-                    if encrypted_content == "I will continue with Mira using the new API."
++                [completion, [_, AgentMessageInputContent::EncryptedContent { encrypted_content }], stopped]
++                    if codex_protocol::models::plaintext_agent_message_content(completion)
++                        .is_some_and(|text| text.contains("Mira owns the API migration."))
++                        && encrypted_content == "I will continue with Mira using the new API."
++                        && codex_protocol::models::plaintext_agent_message_content(stopped)
++                            .is_some_and(|text| text.contains("Message Type: FINAL_ANSWER"))
+             ),
+             "{reports:?}"
+         );
+@@ -345,7 +390,6 @@ async fn idle_eviction_preserves_worker_context_for_followup(
+     // Preserve each stream's complete history while removing parent/child scheduling order.
+     requests
+         .sort_by_key(|request| request.header("thread-id").as_deref() != Some(parent_id.as_str()));
+-    assert_eq!(requests.len(), 10);
+     let temporary_workspaces: Vec<_> = requests
+         .iter()
+         .map(|request| {
+@@ -358,16 +402,23 @@ async fn idle_eviction_preserves_worker_context_for_followup(
+                 .contains("turn-only-workspace")
+         })
+         .collect();
+-    assert_eq!(
+-        temporary_workspaces,
+-        [
+-            false, false, false, false, false, false, false, true, false, true
+-        ]
+-    );
++    let parent_requests = if version == MultiAgentVersion::V3 {
++        7
++    } else {
++        8
++    };
++    let (parent_workspaces, worker_workspaces) = temporary_workspaces.split_at(parent_requests);
++    assert!(parent_workspaces.iter().all(|temporary| !temporary));
++    let expected_worker_workspaces: &[_] = if version == MultiAgentVersion::V3 {
++        &[false, true, false, true, true]
++    } else {
++        &[false, true, false, true]
++    };
++    assert_eq!(worker_workspaces, expected_worker_workspaces);
+     let (snapshot, description) = if version == MultiAgentVersion::V3 {
+         (
+             "idle_eviction_v3_send_message",
+-            "A V3 worker finishes without sending an automatic result. After eviction an encrypted message wakes the same worker, which reports to the idle parent and stops.",
++            "A V3 worker wakes its parent with its first result. After eviction an encrypted message wakes the same worker, which reports explicitly to its idle parent and stops.",
+         )
+     } else {
+         (
+diff --git a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_followup.snap b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_followup.snap
+index 908919c255990026341d5c899e6290c38fa6fcc1..35a6c4dcee806a5dea445f27019d4737260b8cfb 100644
+--- a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_followup.snap
++++ b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_followup.snap
+@@ -6,8 +6,8 @@ Scenario: A parent with no configured environment delegates an API migration, qu
+
+ ## Window 1
+ -- request 1 (turn) --
+-00:additional_tools/developer (2; hash=1efa2dc9d797cace):
+-        - namespace/functions; hash=f33f647fee88e25e
++00:additional_tools/developer (2; hash=251f7d1d26498c52):
++        - namespace/functions; hash=c68ddc43165c7b14
+           - custom/exec
+           - function/wait
+           - function/request_user_input
+@@ -34,23 +34,26 @@ Scenario: A parent with no configured environment delegates an API migration, qu
+ 07:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Check who owns the API migration.","task_name":"worker"}
+ 08:function_call_output:{"task_name":"/root/worker"}
+ -- request 3 (turn) --
+-09:message/user:
+-    Run send_message for the API migration.
++09:agent_message
+ -- request 4 (turn) --
+-10:function_call/collaboration.send_message:{"message":"Use the new API for the migration.","target":"worker"}
+-11:function_call_output:
+-12:agent_message
++10:message/user:
++    Run send_message for the API migration.
+ -- request 5 (turn) --
++11:function_call/collaboration.send_message:{"message":"Use the new API for the migration.","target":"worker"}
++12:function_call_output:
++-- request 6 (turn) --
+ 13:message/user:
+     Run followup_task for the API migration.
+--- request 6 (turn) --
++-- request 7 (turn) --
+ 14:function_call/collaboration.followup_task:{"message":"Continue the migration with the queued note.","target":"worker"}
+ 15:function_call_output:
++-- request 8 (turn) --
++16:agent_message
+
+-## Window 2 (after request 6: input diverged at item 03)
+--- request 7 (turn) --
+-00:additional_tools/developer (2; hash=1efa2dc9d797cace):
+-        - namespace/functions; hash=f33f647fee88e25e
++## Window 2 (after request 8: input diverged at item 00)
++-- request 9 (turn) --
++00:additional_tools/developer (2; hash=0d3bf49c1a831915):
++        - namespace/functions; hash=24ad9c505513c469
+           - custom/exec
+           - function/wait
+           - function/request_user_input
+@@ -72,19 +75,19 @@ Scenario: A parent with no configured environment delegates an API migration, qu
+ 05:message/user:
+     <ENVIRONMENT_CONTEXT>
+ 06:agent_message
+--- request 8 (turn) --
++-- request 10 (turn) --
+ 07:function_call/client_echo:{"message":"Mira owns the API migration."}
+ 08:function_call_output:Mira owns the API migration.
+ 09:message/user:
+     <ENVIRONMENT_CONTEXT>
+--- request 9 (turn) --
++-- request 11 (turn) --
+ 10:message/assistant:
+     Mira owns the API migration.
+ 11:message/user:
+     <ENVIRONMENT_CONTEXT>
+ 12:agent_message
+ 13:agent_message
+--- request 10 (turn) --
++-- request 12 (turn) --
+ 14:function_call/client_echo:{"message":"I will continue with Mira using the new API."}
+ 15:function_call_output:I will continue with Mira using the new API.
+ 16:message/user:
+diff --git a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_v3_send_message.snap b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_v3_send_message.snap
+index f9f0ca904ce02ad11872e171b1c60607e9107c10..fc5e39a81deaeac7e3f17c8cb1355d43cd262b4f 100644
+--- a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_v3_send_message.snap
++++ b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_v3_send_message.snap
+@@ -2,12 +2,12 @@
+ source: core/tests/suite/scenarios_agent_eviction_tests.rs
+ expression: "format!(\"{history}\\n\\nResumed worker mailbox:\\n{mailbox}\")"
+ ---
+-Scenario: A V3 worker finishes without sending an automatic result. After eviction an encrypted message wakes the same worker, which reports to the idle parent and stops.
++Scenario: A V3 worker wakes its parent with its first result. After eviction an encrypted message wakes the same worker, which reports explicitly to its idle parent and stops.
+
+ ## Window 1
+ -- request 1 (turn) --
+-00:additional_tools/developer (2; hash=9d31d4d6c0422f40):
+-        - namespace/functions; hash=f33f647fee88e25e
++00:additional_tools/developer (2; hash=eb2722911908c6cc):
++        - namespace/functions; hash=c68ddc43165c7b14
+           - custom/exec
+           - function/wait
+           - function/request_user_input
+@@ -33,22 +33,24 @@ Scenario: A V3 worker finishes without sending an automatic result. After evicti
+ 07:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Check who owns the API migration.","task_name":"worker"}
+ 08:function_call_output:{"task_name":"/root/worker"}
+ -- request 3 (turn) --
+-09:message/user:
+-    Run list_agents for the API migration.
++09:agent_message
+ -- request 4 (turn) --
+-10:function_call/collaboration.list_agents:{"path_prefix":"/root/worker"}
+-11:function_call_output:{"agents":[{"agent_name":"/root/worker","agent_status":{"completed":"Mira owns the API migration."}}]}
++10:message/user:
++    Run list_agents for the API migration.
+ -- request 5 (turn) --
+-12:message/user:
+-    Run send_message for the API migration.
++11:function_call/collaboration.list_agents:{"path_prefix":"/root/worker"}
++12:function_call_output:{"agents":[{"agent_name":"/root/worker","agent_status":{"completed":"Mira owns the API migration."}}]}
+ -- request 6 (turn) --
+-13:function_call/collaboration.send_message:{"message":"Continue the migration using the new API.","target":"worker"}
+-14:function_call_output:
+-
+-## Window 2 (after request 6: input diverged at item 03)
++13:message/user:
++    Run send_message for the API migration.
+ -- request 7 (turn) --
+-00:additional_tools/developer (2; hash=9d31d4d6c0422f40):
+-        - namespace/functions; hash=f33f647fee88e25e
++14:function_call/collaboration.send_message:{"message":"Continue the migration using the new API.","target":"worker"}
++15:function_call_output:
++
++## Window 2 (after request 7: input diverged at item 00)
++-- request 8 (turn) --
++00:additional_tools/developer (2; hash=a7d1a64866769f43):
++        - namespace/functions; hash=24ad9c505513c469
+           - custom/exec
+           - function/wait
+           - function/request_user_input
+@@ -69,22 +71,27 @@ Scenario: A V3 worker finishes without sending an automatic result. After evicti
+ 05:message/user:
+     <ENVIRONMENT_CONTEXT>
+ 06:agent_message
+--- request 8 (turn) --
++-- request 9 (turn) --
+ 07:function_call/client_echo:{"message":"Mira owns the API migration."}
+ 08:function_call_output:Mira owns the API migration.
+ 09:message/user:
+     <ENVIRONMENT_CONTEXT>
+--- request 9 (turn) --
++-- request 10 (turn) --
+ 10:message/assistant:
+     Mira owns the API migration.
+ 11:message/user:
+     <ENVIRONMENT_CONTEXT>
+ 12:agent_message
+--- request 10 (turn) --
++-- request 11 (turn) --
+ 13:function_call/client_echo:{"message":"I will continue with Mira using the new API."}
+ 14:function_call_output:I will continue with Mira using the new API.
+ 15:message/user:
+     <ENVIRONMENT_CONTEXT>
++-- request 12 (turn) --
++16:function_call/collaboration.send_message:{"message":"I will continue with Mira using the new API.","target":"/root"}
++17:function_call/client_echo:{"message":"report sent"}
++18:function_call_output:
++19:function_call_output:
+
+ Resumed worker mailbox:
+ [

@@ -450,18 +450,18 @@ index f1b10840d1e516a063749c59d7ba60880b496722..adbcdcb039d427d59d3af74b2804dc8f
 +        .expect("hidden helpers should not consume agent capacity");
 +}
 diff --git a/codex-rs/core/src/agent/control/spawn.rs b/codex-rs/core/src/agent/control/spawn.rs
-index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240c282d26f 100644
+index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b27eb6fbe 100644
 --- a/codex-rs/core/src/agent/control/spawn.rs
 +++ b/codex-rs/core/src/agent/control/spawn.rs
-@@ -26,6 +26,7 @@ use codex_protocol::protocol::EnvironmentConfigState;
- use codex_utils_path_uri::PathUri;
+@@ -28,6 +28,7 @@ use codex_utils_path_uri::PathUri;
  use futures::StreamExt;
  use futures::stream;
+ use std::collections::HashSet;
 +use std::time::Duration;
  use std::time::Instant;
  use tracing::Instrument;
  use tracing::instrument::WithSubscriber;
-@@ -216,11 +217,33 @@ impl LocalAgentControl {
+@@ -218,11 +219,33 @@ impl LocalAgentControl {
              SpawnInitialInput::UserInput(initial_input),
              session_source,
              SpawnAgentOptions::default(),
@@ -495,7 +495,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
      fn validate_loaded_v2_child(
          &self,
          thread: &CodexThread,
-@@ -675,6 +698,7 @@ impl LocalAgentControl {
+@@ -678,6 +701,7 @@ impl LocalAgentControl {
          initial_input: SpawnInitialInput,
          session_source: Option<SessionSource>,
          options: SpawnAgentOptions,
@@ -503,7 +503,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
      ) -> CodexResult<(LiveAgent, ThreadConfigSnapshot)> {
          let membership = self.runtime.admit_start()?;
          let spawn_started_at = Instant::now();
-@@ -685,6 +709,7 @@ impl LocalAgentControl {
+@@ -688,6 +712,7 @@ impl LocalAgentControl {
              .as_ref()
              .and_then(SessionSource::parent_thread_id)
              .or(options.parent_thread_id);
@@ -511,7 +511,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
          let multi_agent_version = state
              .effective_multi_agent_version_for_spawn(
                  &InitialHistory::New,
-@@ -695,11 +720,12 @@ impl LocalAgentControl {
+@@ -698,11 +723,12 @@ impl LocalAgentControl {
              )
              .await;
          let product_sku = config.apps_mcp_product_sku.clone();
@@ -526,7 +526,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
              && session_source
                  .as_ref()
                  .is_some_and(is_v2_resident_session_source);
-@@ -725,10 +751,13 @@ impl LocalAgentControl {
+@@ -728,10 +754,13 @@ impl LocalAgentControl {
          } else {
              agent_max_threads
          };
@@ -544,7 +544,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
          let inherited_environments = match &options.environments {
              Some(environments) => Some(environments.clone()),
              None => {
-@@ -767,6 +796,7 @@ impl LocalAgentControl {
+@@ -770,6 +799,7 @@ impl LocalAgentControl {
                      depth,
                      agent_path,
                      agent_role,
@@ -552,7 +552,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
                      /*preferred_agent_nickname*/ None,
                  )?;
                  (Some(session_source), agent_metadata)
-@@ -916,25 +946,29 @@ impl LocalAgentControl {
+@@ -925,25 +955,29 @@ impl LocalAgentControl {
              membership,
              SpawnOwner::Local,
          );
@@ -601,7 +601,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
          let child_create_started_at = Instant::now();
          let new_thread = state
              .spawn_child_thread(
-@@ -948,9 +982,18 @@ impl LocalAgentControl {
+@@ -957,9 +991,18 @@ impl LocalAgentControl {
              .map_err(|err| err.with_agent_context(AgentErrorContext::ChildStartup))?;
          let child_create = child_create_started_at.elapsed();
          agent_metadata.agent_id = Some(new_thread.thread_id);
@@ -623,7 +623,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
          {
              let client_metadata = match state.get_thread(*parent_thread_id).await {
                  Ok(parent_thread) => parent_thread.session.app_server_client_metadata().await,
-@@ -973,7 +1016,7 @@ impl LocalAgentControl {
+@@ -982,7 +1025,7 @@ impl LocalAgentControl {
          }
  
          let durability_wait_started_at = Instant::now();
@@ -632,7 +632,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
              new_thread.thread.ensure_rollout_materialized().await;
          }
          let durability_wait = edge_write + durability_wait_started_at.elapsed();
-@@ -1041,7 +1084,9 @@ impl LocalAgentControl {
+@@ -1050,7 +1093,9 @@ impl LocalAgentControl {
              Some(config) => config,
              None => new_thread.thread.config_snapshot().await,
          };
@@ -643,7 +643,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
          if let Some(residency_slot) = residency_slot {
              residency_slot.commit(new_thread.thread_id);
          }
-@@ -1050,8 +1095,10 @@ impl LocalAgentControl {
+@@ -1059,8 +1104,10 @@ impl LocalAgentControl {
          // Notify a new thread has been created. This notification will be processed by clients
          // to subscribe or drain this newly created thread.
          // TODO(jif) add helper for drain
@@ -656,7 +656,7 @@ index 174f00552e779e2ab6457b33c12b4ec79a4bfa80..52c36fdfb936c0e1a04b819082a2f240
              let child_reference = agent_metadata
                  .agent_path
                  .as_ref()
-@@ -1227,6 +1274,7 @@ impl LocalAgentControl {
+@@ -1270,6 +1317,7 @@ impl LocalAgentControl {
                  depth,
                  agent_path.or(resumed_agent_path),
                  resumed_agent_role,
@@ -1214,7 +1214,7 @@ index a21c2c95c932e6c15d169167b38e043fa02e8755..41fb97a037c9645fb87d744bb6db0d72
      #[instrument(name = "turn_context.make", level = "trace", skip_all)]
      pub(crate) fn make_turn_context(
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index ca955a3cae74f79ec39ba60e6a68d34ca0955813..f37c6e54ba2e707f3a58b02e0c76f19d0e880d03 100644
+index f7e0a028d2dbebb330a07db84e6515293d000d53..2e3c67c0b2f5ebf5f90dbece08461fb3995a559a 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
 @@ -304,6 +304,11 @@ impl Session {
@@ -1229,7 +1229,7 @@ index ca955a3cae74f79ec39ba60e6a68d34ca0955813..f37c6e54ba2e707f3a58b02e0c76f19d
          self.abort_all_tasks(TurnAbortReason::Replaced).await;
          self.clear_connector_selection().await;
          self.start_task(turn_context, input, task).await
-@@ -419,6 +424,7 @@ impl Session {
+@@ -426,6 +431,7 @@ impl Session {
              }
              None => (
                  self.services.agent_control.admit_turn(
@@ -1237,7 +1237,7 @@ index ca955a3cae74f79ec39ba60e6a68d34ca0955813..f37c6e54ba2e707f3a58b02e0c76f19d
                      turn_context.multi_agent_version,
                      &turn_context.session_source,
                  ),
-@@ -596,6 +602,11 @@ impl Session {
+@@ -606,6 +612,11 @@ impl Session {
          let _admission = reservation.admission;
          let turn_state = reservation.turn_state;
          let previous_options = reservation.previous_options;
@@ -1249,7 +1249,7 @@ index ca955a3cae74f79ec39ba60e6a68d34ca0955813..f37c6e54ba2e707f3a58b02e0c76f19d
  
          let helper_admission = HelperTurnAdmission::capture(self);
          self.services
-@@ -608,7 +619,11 @@ impl Session {
+@@ -618,7 +629,11 @@ impl Session {
          // Read the routing options now and leave the mail queued until task registration.
          let wake_options = self.input_queue.pending_wake_options().await;
          let triggered = wake_options.is_some();
@@ -1260,8 +1260,8 @@ index ca955a3cae74f79ec39ba60e6a68d34ca0955813..f37c6e54ba2e707f3a58b02e0c76f19d
 +                crate::saffron::goal_supervisor::active_goal_turn_trigger(self).await;
 +        }
          let options = NewTurnContextOptions {
+             client_turn_id: None,
              direct_only_tool_namespaces: start_options.direct_only_tool_namespaces,
-             final_output_json_schema: start_options.final_output_json_schema,
 diff --git a/codex-rs/core/src/tools/spec_plan.rs b/codex-rs/core/src/tools/spec_plan.rs
 index 2ca13fd73ef8ababdcd22b46f267bdde5728b744..93ceac641862042918b47940294f0bd8a51b3d3b 100644
 --- a/codex-rs/core/src/tools/spec_plan.rs

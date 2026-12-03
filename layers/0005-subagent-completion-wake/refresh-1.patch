@@ -1,0 +1,304 @@
+diff --git a/codex-rs/core/src/agent/api.rs b/codex-rs/core/src/agent/api.rs
+index d4bf78815db24dec1e6980013a8cdc83d87f6faf..85cec829d6ce4f62173179f6d06ad8f099155aa9 100644
+--- a/codex-rs/core/src/agent/api.rs
++++ b/codex-rs/core/src/agent/api.rs
+@@ -139,8 +139,8 @@ pub trait AgentControl: Send + Sync {
+     fn record_usage(&self, usage: Option<TokenUsage>, hook_units: f64)
+     -> BoxFuture<'_, Result<()>>;
+
+-    /// Report completion activity and deliver results according to the worker's version.
+-    /// V3 workers send successful results explicitly. Local delivery is best effort.
++    /// Report completion activity and deliver the worker's terminal outcome.
++    /// Local named workers use their chosen successful-result delivery mode.
+     fn turn_finished<'a>(
+         &'a self,
+         outcome: AgentTurnOutcome,
+diff --git a/codex-rs/core/src/agent/control.rs b/codex-rs/core/src/agent/control.rs
+index a9169c05c9ccc0af486f2a4396d5856d24795963..d4b56d9376ce0d1f1c18839a9d3a47bc9b396fda 100644
+--- a/codex-rs/core/src/agent/control.rs
++++ b/codex-rs/core/src/agent/control.rs
+@@ -293,56 +293,6 @@ impl LocalAgentControl {
+         communication: InterAgentCommunication,
+         context: AgentCommunicationContext,
+         start_options: TurnStartOptions,
+-    ) -> CodexResult<String> {
+-        let trigger_turn = communication.trigger_turn;
+-        let (accepted_tx, accepted_rx) = wait_for_acceptance
+-            .then(tokio::sync::oneshot::channel)
+-            .unzip();
+-        // Bridge the recipient's ancestry until its submission handler starts
+-        // the turn and installs the task-owned retention guard.
+-        let _recipient_turn_retention_guard = if trigger_turn {
+-            let thread = state.get_thread(agent_id).await?;
+-            let config = thread.session.get_config().await;
+-            let multi_agent_version = thread
+-                .multi_agent_version()
+-                .unwrap_or_else(|| config.multi_agent_version_from_features());
+-            self.ancestor_turn_retention_guard(
+-                multi_agent_version,
+-                &thread.session_source,
+-                agent_id,
+-            )
+-        } else {
+-            None
+-        };
+-        let submission_id = self
+-            .submit_inter_agent_communication(
+-                agent_id,
+-                state,
+-                communication,
+-                context,
+-                start_options,
+-                accepted_tx,
+-            )
+-            .await?;
+-        let Some(accepted_rx) = accepted_rx else {
+-            return Ok(submission_id);
+-        };
+-        let result = accepted_rx
+-            .await
+-            .map(|()| submission_id)
+-            .map_err(|_| CodexErr::InternalAgentDied);
+-        self.handle_thread_request_result(agent_id, state, result)
+-            .await
+-    }
+-
+-    async fn submit_inter_agent_communication(
+-        &self,
+-        agent_id: ThreadId,
+-        state: &Arc<ThreadManagerState>,
+-        communication: InterAgentCommunication,
+-        context: AgentCommunicationContext,
+-        start_options: TurnStartOptions,
+-        accepted: Option<tokio::sync::oneshot::Sender<()>>,
+     ) -> CodexResult<String> {
+         let terminal_result = context.kind == AgentCommunicationKind::Result;
+         let publish = || {
+@@ -398,6 +348,24 @@ impl LocalAgentControl {
+             }
+             None => self.runtime.pin_v2_residency(&thread).await?,
+         };
++        // Bridge the recipient's ancestry until its submission handler starts
++        // the turn and installs the task-owned retention guard.
++        let _recipient_turn_retention_guard = if communication.trigger_turn {
++            let config = thread.session.get_config().await;
++            let multi_agent_version = thread
++                .multi_agent_version()
++                .unwrap_or_else(|| config.multi_agent_version_from_features());
++            self.ancestor_turn_retention_guard(
++                multi_agent_version,
++                &thread.session_source,
++                agent_id,
++            )
++        } else {
++            None
++        };
++        let (accepted, accepted_rx) = wait_for_acceptance
++            .then(tokio::sync::oneshot::channel)
++            .unzip();
+         let delivery = publish();
+         let result = submit_loaded_agent_communication(
+             agent_id,
+@@ -411,6 +379,13 @@ impl LocalAgentControl {
+             },
+         )
+         .await;
++        let result = match (result, accepted_rx) {
++            (Ok(submission_id), Some(receipt)) => receipt
++                .await
++                .map(|()| submission_id)
++                .map_err(|_| CodexErr::InternalAgentDied),
++            (result, _) => result,
++        };
+         self.handle_thread_request_result(&thread, state, result)
+             .await
+     }
+diff --git a/codex-rs/core/src/agent/control/api.rs b/codex-rs/core/src/agent/control/api.rs
+index f49c9fb9bfa6b2ed7c560e0c6f844cbf65b302f9..034359bcb7844f13c9e0521467964377951a4017 100644
+--- a/codex-rs/core/src/agent/control/api.rs
++++ b/codex-rs/core/src/agent/control/api.rs
+@@ -338,10 +338,10 @@ impl AgentControl for LocalAgentControl {
+     fn turn_finished<'a>(
+         &'a self,
+         outcome: AgentTurnOutcome,
+-        version: MultiAgentVersion,
++        _version: MultiAgentVersion,
+         trace: &'a ThreadTraceContext,
+     ) -> BoxFuture<'a, ()> {
+-        Box::pin(self.notify_parent_of_terminal_turn(outcome, version, trace))
++        Box::pin(self.notify_parent_of_terminal_turn(outcome, trace))
+     }
+
+     fn service_tier(&self) -> Option<String> {
+diff --git a/codex-rs/core/src/agent/control/completion.rs b/codex-rs/core/src/agent/control/completion.rs
+index a306bdb03712fce551748347f0812137cf43190d..432fec0e3458b1e7fc83675f3c90355f45c0329d 100644
+--- a/codex-rs/core/src/agent/control/completion.rs
++++ b/codex-rs/core/src/agent/control/completion.rs
+@@ -1,4 +1,4 @@
+-//! Delivers completion activity and errors. V2 also forwards successful results.
++//! Delivers completion activity and terminal results to the local parent.
+ //!
+ //! Sessions capture terminal state; the controller owns routing and triggering delivery.
+ //! Unconsumed results remain available to the source writer through graceful suspension.
+@@ -17,7 +17,6 @@ use codex_protocol::items::SubAgentActivityItem;
+ use codex_protocol::protocol::AgentStatus;
+ use codex_protocol::protocol::CodexErrorInfo;
+ use codex_protocol::protocol::InterAgentCommunication;
+-use codex_protocol::protocol::MultiAgentVersion;
+ use codex_protocol::protocol::SessionSource;
+ use codex_protocol::protocol::SubAgentActivityKind;
+ use codex_protocol::protocol::SubAgentSource;
+@@ -30,7 +29,6 @@ impl LocalAgentControl {
+     pub(crate) async fn notify_parent_of_terminal_turn(
+         &self,
+         outcome: AgentTurnOutcome,
+-        version: MultiAgentVersion,
+         trace: &ThreadTraceContext,
+     ) {
+         let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+@@ -94,8 +92,6 @@ impl LocalAgentControl {
+         }
+
+         let message = match (&status, outcome.error_info) {
+-            // V3 workers report successful results with send_message.
+-            (AgentStatus::Completed(_), _) if version == MultiAgentVersion::V3 => return,
+             (AgentStatus::Errored(error), Some(CodexErrorInfo::TooManyDenials)) => {
+                 Some(format_guardian_interruption_message(
+                     parent_agent_path.clone(),
+diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
+index 2aaa99d99c33ee52bb5ffcbb4a75bd5dd9c0189e..d049d6d4d42bfd1090fbb5869cb2cb382170688a 100644
+--- a/codex-rs/core/src/agent/control_tests.rs
++++ b/codex-rs/core/src/agent/control_tests.rs
+@@ -4880,8 +4880,10 @@ fn terminal_result_writes_require_confirmation_after_the_parent_claims_mail() {
+     assert_eq!(count.load(std::sync::atomic::Ordering::Acquire), 1);
+ }
+
++#[test_case::test_case(MultiAgentVersion::V2; "v2")]
++#[test_case::test_case(MultiAgentVersion::V3; "v3")]
+ #[tokio::test]
+-async fn multi_agent_v2_completion_starts_idle_parent_turn() {
++async fn multi_agent_completion_starts_idle_parent_turn(version: MultiAgentVersion) {
+     let harness = AgentControlHarness::new().await;
+     let mut config = harness.config.clone();
+     let _ = config.features.enable(Feature::MultiAgentV2);
+@@ -4918,7 +4920,10 @@ async fn multi_agent_v2_completion_starts_idle_parent_turn() {
+         .abort_all_tasks(TurnAbortReason::Interrupted)
+         .await;
+
+-    let worker_turn = worker_thread.session.new_default_turn().await;
++    let mut worker_turn = worker_thread.session.new_default_turn().await;
++    Arc::get_mut(&mut worker_turn)
++        .expect("fresh worker turn")
++        .multi_agent_version = version;
+     worker_thread
+         .session
+         .send_event(
+@@ -4950,26 +4955,29 @@ async fn multi_agent_v2_completion_starts_idle_parent_turn() {
+     .await
+     .expect("terminal child mail should start an idle parent turn");
+
+-    assert!(
+-        harness
+-            .manager
+-            .captured_ops()
+-            .into_iter()
+-            .any(|(thread_id, op)| {
+-                thread_id == root_thread_id
+-                    && matches!(
+-                        op,
+-                        Op::InterAgentCommunication { communication, .. }
+-                            if communication.author == worker_path
+-                                && communication.recipient == AgentPath::root()
+-                                && communication.trigger_turn
+-                    )
+-            })
+-    );
++    let deliveries: Vec<_> = harness
++        .manager
++        .captured_ops()
++        .into_iter()
++        .filter_map(|(thread_id, op)| match op {
++            Op::InterAgentCommunication { communication, .. }
++                if thread_id == root_thread_id
++                    && communication.author == worker_path
++                    && communication.recipient == AgentPath::root()
++                    && communication.content.contains("done") =>
++            {
++                Some(communication.trigger_turn)
++            }
++            _ => None,
++        })
++        .collect();
++    assert_eq!(deliveries, [true]);
+ }
+
++#[test_case::test_case(MultiAgentVersion::V2; "v2")]
++#[test_case::test_case(MultiAgentVersion::V3; "v3")]
+ #[tokio::test]
+-async fn multi_agent_v2_completion_can_defer_idle_parent_turn() {
++async fn multi_agent_completion_can_defer_idle_parent_turn(version: MultiAgentVersion) {
+     let harness = AgentControlHarness::new().await;
+     let mut config = harness.config.clone();
+     let _ = config.features.enable(Feature::MultiAgentV2);
+@@ -5006,7 +5014,10 @@ async fn multi_agent_v2_completion_can_defer_idle_parent_turn() {
+         .abort_all_tasks(TurnAbortReason::Interrupted)
+         .await;
+
+-    let worker_turn = worker_thread.session.new_default_turn().await;
++    let mut worker_turn = worker_thread.session.new_default_turn().await;
++    Arc::get_mut(&mut worker_turn)
++        .expect("fresh worker turn")
++        .multi_agent_version = version;
+     crate::saffron::subagent_completion::set_delivery(
+         &worker_turn.extension_data,
+         crate::saffron::subagent_completion::CompletionDelivery::DeferToParent,
+@@ -5028,33 +5039,24 @@ async fn multi_agent_v2_completion_can_defer_idle_parent_turn() {
+         )
+         .await;
+
+-    timeout(Duration::from_secs(5), async {
+-        loop {
+-            if harness
+-                .manager
+-                .captured_ops()
+-                .into_iter()
+-                .any(|(thread_id, op)| {
+-                    thread_id == root_thread_id
+-                        && matches!(
+-                            op,
+-                            Op::InterAgentCommunication { communication, .. }
+-                                if communication.author == worker_path
+-                                    && communication.recipient == AgentPath::root()
+-                                    && communication.content.contains("done")
+-                                    && !communication.trigger_turn
+-                        )
+-                })
++    let deliveries: Vec<_> = harness
++        .manager
++        .captured_ops()
++        .into_iter()
++        .filter_map(|(thread_id, op)| match op {
++            Op::InterAgentCommunication { communication, .. }
++                if thread_id == root_thread_id
++                    && communication.author == worker_path
++                    && communication.recipient == AgentPath::root()
++                    && communication.content.contains("done") =>
+             {
+-                break;
++                Some(communication.trigger_turn)
+             }
+-            sleep(Duration::from_millis(10)).await;
+-        }
+-    })
+-    .await
+-    .expect("terminal child mail should reach the parent queue");
+-
+-    assert!(root_thread.session.active_turn.lock().await.is_none());
++            _ => None,
++        })
++        .collect();
++    assert_eq!(deliveries, [false]);
++    assert!(!root_thread.has_active_turn().await);
+ }
+
+ #[tokio::test]

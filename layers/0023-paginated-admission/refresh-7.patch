@@ -1,0 +1,15 @@
+diff --git a/codex-rs/core/src/saffron/promote_subagent/tests.rs b/codex-rs/core/src/saffron/promote_subagent/tests.rs
+index a570c2beea7318747fb3515db881b21263155b04..6aa8a8622a149574982b6a70f2552559c701fd03 100644
+--- a/codex-rs/core/src/saffron/promote_subagent/tests.rs
++++ b/codex-rs/core/src/saffron/promote_subagent/tests.rs
+@@ -250,9 +250,7 @@ fn legacy_source_rejected_before_destination_reservation() -> anyhow::Result<()>
+         saved.thread.shutdown_and_wait().await?;
+         fixture.manager.remove_thread(&id).await;
+         let control = local_control(&fixture.root.session);
+-        control
+-            .resume_agent_from_rollout(config.clone(), id, source)
+-            .await?;
++        control.resume_agent(config.clone(), id, source).await?;
+         let result = promote(
+             fixture.manager.clone(),
+             fixture.root.session.clone(),
