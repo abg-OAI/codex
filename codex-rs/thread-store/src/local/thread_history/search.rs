@@ -93,6 +93,7 @@ pub(in crate::local) async fn search_thread_occurrences(
         })
         .transpose()?;
     let pool = store.thread_history_db().await?;
+    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
     let mut items = Vec::with_capacity(params.page_size);
     let mut effective_turn_ordinals = HashMap::new();
     for (segment_index, segment) in lineage
@@ -101,6 +102,7 @@ pub(in crate::local) async fn search_thread_occurrences(
         .enumerate()
         .skip(cursor_segment.unwrap_or(0))
     {
+        super::projected_items::ensure(store, segment).await?;
         let segment_start_ordinal = sqlite_integer(segment.start_ordinal(), "rollout ordinal")?;
         let next_rollout_ordinal = if Some(segment_index) == cursor_segment {
             cursor
