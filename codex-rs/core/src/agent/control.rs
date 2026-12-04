@@ -203,6 +203,31 @@ impl LocalAgentControl {
         self.send_inter_agent_communication_after_capacity_check(
             agent_id,
             &state,
+            communication.trigger_turn,
+            communication,
+            agent_communication_context,
+            start_options,
+        )
+        .await
+    }
+
+    /// Delivers terminal mail and waits until the recipient accepts it.
+    ///
+    /// This path intentionally skips the ordinary preflight capacity check. A
+    /// nested parent must be allowed to accept its child's terminal handoff
+    /// while that child still owns the final execution slot.
+    pub(crate) async fn send_terminal_inter_agent_communication(
+        &self,
+        agent_id: ThreadId,
+        communication: InterAgentCommunication,
+        agent_communication_context: AgentCommunicationContext,
+        start_options: TurnStartOptions,
+    ) -> CodexResult<String> {
+        let state = self.runtime.upgrade()?;
+        self.send_inter_agent_communication_after_capacity_check(
+            agent_id,
+            &state,
+            /*wait_for_acceptance*/ true,
             communication,
             agent_communication_context,
             start_options,
@@ -264,24 +289,7 @@ impl LocalAgentControl {
         &self,
         agent_id: ThreadId,
         state: &Arc<ThreadManagerState>,
-        communication: InterAgentCommunication,
-        context: AgentCommunicationContext,
-        start_options: TurnStartOptions,
-    ) -> CodexResult<String> {
-        self.submit_inter_agent_communication(
-            agent_id,
-            state,
-            communication,
-            context,
-            start_options,
-        )
-        .await
-    }
-
-    async fn submit_inter_agent_communication(
-        &self,
-        agent_id: ThreadId,
-        state: &Arc<ThreadManagerState>,
+        wait_for_acceptance: bool,
         communication: InterAgentCommunication,
         context: AgentCommunicationContext,
         start_options: TurnStartOptions,
@@ -340,6 +348,24 @@ impl LocalAgentControl {
             }
             None => self.runtime.pin_v2_residency(&thread).await?,
         };
+        // Bridge the recipient's ancestry until its submission handler starts
+        // the turn and installs the task-owned retention guard.
+        let _recipient_turn_retention_guard = if communication.trigger_turn {
+            let config = thread.session.get_config().await;
+            let multi_agent_version = thread
+                .multi_agent_version()
+                .unwrap_or_else(|| config.multi_agent_version_from_features());
+            self.ancestor_turn_retention_guard(
+                multi_agent_version,
+                &thread.session_source,
+                agent_id,
+            )
+        } else {
+            None
+        };
+        let (accepted, accepted_rx) = wait_for_acceptance
+            .then(tokio::sync::oneshot::channel)
+            .unzip();
         let delivery = publish();
         let result = submit_loaded_agent_communication(
             agent_id,
@@ -347,11 +373,19 @@ impl LocalAgentControl {
             context,
             log_content.as_deref(),
             start_options,
+            accepted,
             |op, parent_turn_id, root_turn_id| {
                 state.send_pinned_op(&thread, op, parent_turn_id, root_turn_id, guard, delivery)
             },
         )
         .await;
+        let result = match (result, accepted_rx) {
+            (Ok(submission_id), Some(receipt)) => receipt
+                .await
+                .map(|()| submission_id)
+                .map_err(|_| CodexErr::InternalAgentDied),
+            (result, _) => result,
+        };
         self.handle_thread_request_result(&thread, state, result)
             .await
     }
@@ -831,6 +865,7 @@ async fn submit_loaded_agent_communication<F>(
     context: AgentCommunicationContext,
     log_content: Option<&str>,
     start_options: TurnStartOptions,
+    accepted: Option<tokio::sync::oneshot::Sender<()>>,
     submit: impl FnOnce(Op, Option<String>, Option<String>) -> F,
 ) -> CodexResult<String>
 where
@@ -848,6 +883,7 @@ where
         Op::InterAgentCommunication {
             communication,
             start_options,
+            accepted,
         },
         parent_turn_id,
         root_turn_id,

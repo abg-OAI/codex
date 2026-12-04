@@ -6,8 +6,8 @@ Scenario: A parent with no configured environment delegates an API migration, qu
 
 ## Window 1
 -- request 1 (turn) --
-00:additional_tools/developer (2; hash=1efa2dc9d797cace):
-        - namespace/functions; hash=f33f647fee88e25e
+00:additional_tools/developer (2; hash=251f7d1d26498c52):
+        - namespace/functions; hash=c68ddc43165c7b14
           - custom/exec
           - function/wait
           - function/request_user_input
@@ -34,23 +34,26 @@ Scenario: A parent with no configured environment delegates an API migration, qu
 07:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Check who owns the API migration.","task_name":"worker"}
 08:function_call_output:{"task_name":"/root/worker"}
 -- request 3 (turn) --
-09:message/user:
-    Run send_message for the API migration.
+09:agent_message
 -- request 4 (turn) --
-10:function_call/collaboration.send_message:{"message":"Use the new API for the migration.","target":"worker"}
-11:function_call_output:
-12:agent_message
+10:message/user:
+    Run send_message for the API migration.
 -- request 5 (turn) --
+11:function_call/collaboration.send_message:{"message":"Use the new API for the migration.","target":"worker"}
+12:function_call_output:
+-- request 6 (turn) --
 13:message/user:
     Run followup_task for the API migration.
--- request 6 (turn) --
+-- request 7 (turn) --
 14:function_call/collaboration.followup_task:{"message":"Continue the migration with the queued note.","target":"worker"}
 15:function_call_output:
+-- request 8 (turn) --
+16:agent_message
 
-## Window 2 (after request 6: input diverged at item 03)
--- request 7 (turn) --
-00:additional_tools/developer (2; hash=1efa2dc9d797cace):
-        - namespace/functions; hash=f33f647fee88e25e
+## Window 2 (after request 8: input diverged at item 00)
+-- request 9 (turn) --
+00:additional_tools/developer (2; hash=0d3bf49c1a831915):
+        - namespace/functions; hash=24ad9c505513c469
           - custom/exec
           - function/wait
           - function/request_user_input
@@ -72,19 +75,19 @@ Scenario: A parent with no configured environment delegates an API migration, qu
 05:message/user:
     <ENVIRONMENT_CONTEXT>
 06:agent_message
--- request 8 (turn) --
+-- request 10 (turn) --
 07:function_call/client_echo:{"message":"Mira owns the API migration."}
 08:function_call_output:Mira owns the API migration.
 09:message/user:
     <ENVIRONMENT_CONTEXT>
--- request 9 (turn) --
+-- request 11 (turn) --
 10:message/assistant:
     Mira owns the API migration.
 11:message/user:
     <ENVIRONMENT_CONTEXT>
 12:agent_message
 13:agent_message
--- request 10 (turn) --
+-- request 12 (turn) --
 14:function_call/client_echo:{"message":"I will continue with Mira using the new API."}
 15:function_call_output:I will continue with Mira using the new API.
 16:message/user:
