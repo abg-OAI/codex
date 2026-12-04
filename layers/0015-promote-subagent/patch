@@ -11,10 +11,10 @@ index eba9b601f41b652744c12c44f78f31e1fbe82e11..442d8afd1cde7e70c3b4fb4a58602f5a
  mod resume;
  mod root_handoff;
 diff --git a/codex-rs/core/src/agent/control/runtime_context.rs b/codex-rs/core/src/agent/control/runtime_context.rs
-index 133c2c1535b92ce54cc8039fa4360a06e4207e9c..6dda74d4c9a0c6655a9181d2f5c40a92ea3018f7 100644
+index 0072787dc83593d7c9b15fda05208453ee335163..83b9f074befab8201aaceb3a5ebd53ce897b223c 100644
 --- a/codex-rs/core/src/agent/control/runtime_context.rs
 +++ b/codex-rs/core/src/agent/control/runtime_context.rs
-@@ -130,6 +130,13 @@ impl LocalAgentRuntime {
+@@ -215,6 +215,13 @@ impl LocalAgentRuntime {
          Ok(descendants)
      }
 
@@ -25,7 +25,7 @@ index 133c2c1535b92ce54cc8039fa4360a06e4207e9c..6dda74d4c9a0c6655a9181d2f5c40a92
 +        Ok(self.upgrade()?.agent_graph_store())
 +    }
 +
-     pub(in crate::agent) fn upgrade(&self) -> CodexResult<Arc<ThreadManagerState>> {
+     pub(crate) fn upgrade(&self) -> CodexResult<Arc<ThreadManagerState>> {
          self.manager.upgrade().ok_or_else(|| {
              CodexErr::UnsupportedOperation("thread manager dropped".to_string())
 diff --git a/codex-rs/core/src/saffron/fork_thread.rs b/codex-rs/core/src/saffron/fork_thread.rs

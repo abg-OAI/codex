@@ -28,7 +28,7 @@ index ec7a7d24aa87a8b28d9380f2aa8338b541c18057..aadd9c59752cbec9014448ff255615f2
      result: &dyn ToolOutput,
  ) -> Option<PostToolUsePayload> {
 diff --git a/codex-rs/core/src/tools/spec_plan.rs b/codex-rs/core/src/tools/spec_plan.rs
-index a9adb45ef65a03521c70f8453b025e30d6cb09cc..2ca13fd73ef8ababdcd22b46f267bdde5728b744 100644
+index 28aeb21e3913cf07ddfbab04c23ec5b69121383e..b020692d599534fc79479acf73b1ac6ffc6b67bc 100644
 --- a/codex-rs/core/src/tools/spec_plan.rs
 +++ b/codex-rs/core/src/tools/spec_plan.rs
 @@ -2,6 +2,7 @@ use crate::agent::exceeds_thread_spawn_depth_limit;
@@ -38,8 +38,8 @@ index a9adb45ef65a03521c70f8453b025e30d6cb09cc..2ca13fd73ef8ababdcd22b46f267bdde
 +use crate::saffron;
  use crate::session::session::Session;
  use crate::session::turn_context::TurnContext;
- use crate::tools::code_mode::execute_spec::create_code_mode_tool;
-@@ -1317,6 +1318,7 @@ fn add_shell_tools(context: &CoreToolPlanContext<'_>, registry: &mut ToolRegistr
+ use crate::tools::code_mode::code_mode_schema_options;
+@@ -1281,6 +1282,7 @@ fn add_shell_tools(context: &CoreToolPlanContext<'_>, registry: &mut ToolRegistr
      if features.enabled(Feature::UnifiedExec) {
          registry.add(ExecCommandHandler::new(options));
          registry.add(WriteStdinHandler);

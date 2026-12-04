@@ -8,6 +8,6 @@ Prepare pinned Codex release trees for the Saffrodex product layers.
 [[operation]]
 [operation.git-clone]
 url = "https://github.com/openai/codex.git"
-ref = "refs/tags/rust-v0.175.0-alpha.16"
-commit = "3496361115d4c41389423c3783e800293ea6c6ae"
+ref = "refs/tags/rust-v0.176.0-alpha.2"
+commit = "4feb6b07017a599b36f2f7de66593f54ca0bd20d"
 depth = 1
