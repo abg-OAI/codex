@@ -1,0 +1,13 @@
+diff --git a/codex-rs/core/src/unified_exec/process_manager/interaction_tests.rs b/codex-rs/core/src/unified_exec/process_manager/interaction_tests.rs
+index 4d53ff19cd53ff023697ce29b498b327cdd5f55a..11e55f1ba1402c2d239b19949e28ac87e6d484de 100644
+--- a/codex-rs/core/src/unified_exec/process_manager/interaction_tests.rs
++++ b/codex-rs/core/src/unified_exec/process_manager/interaction_tests.rs
+@@ -43,7 +43,7 @@ async fn manager_with_live_process() -> (UnifiedExecProcessManager, Arc<UnifiedE
+             environment_id: codex_exec_server::LOCAL_ENVIRONMENT_ID.to_string(),
+             permissions: TerminalPermissions::for_launch(
+                 turn.initial_environments
+-                    .primary()
++                    .single_local_environment()
+                     .expect("turn environment"),
+                 &turn,
+                 TerminalSandboxSource::Native,

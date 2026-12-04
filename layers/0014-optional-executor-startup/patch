@@ -1034,22 +1034,42 @@ index 95e547e2c6e788eda47b57b0d2b1e226d3be56d9..2330c016525f190110c92fc6616386a1
              // TODO(anp): Present AGENTS.md discovery errors more clearly to the user.
              agents_md_result?;
              post_session_configured_events.extend(instruction_warnings.into_iter().map(
+diff --git a/codex-rs/core/src/session/environment.rs b/codex-rs/core/src/session/environment.rs
+index 21c5844f9f5d53dcdb88c438a22628d4247e5be4..1796f135be34e230587b85711d93c019688eb797 100644
+--- a/codex-rs/core/src/session/environment.rs
++++ b/codex-rs/core/src/session/environment.rs
+@@ -66,7 +66,9 @@ pub(super) fn environment_has_full_disk_write(
+             config.permission_profile.permission_profile(),
+             &config.workspace_roots,
+         ),
+-        EnvironmentConfigState::Pending | EnvironmentConfigState::Failed(_) => return None,
++        EnvironmentConfigState::Pending
++        | EnvironmentConfigState::Failed(_)
++        | EnvironmentConfigState::Unavailable => return None,
+     };
+     Some(
+         profile
 diff --git a/codex-rs/core/src/session/step_activation.rs b/codex-rs/core/src/session/step_activation.rs
-index db3d472a088e07e6a16ce5e3ab1f8c5df13a46e8..22c9805a87713fb4b8d5905734e1e0025661a299 100644
+index b0616b97aaf7d6c6a59736809c7f2c971573c88c..3880c3f2ac8ab5d1164c55d93d3b1ff8a34deaba 100644
 --- a/codex-rs/core/src/session/step_activation.rs
 +++ b/codex-rs/core/src/session/step_activation.rs
-@@ -295,12 +295,17 @@ impl Session {
+@@ -21,6 +21,7 @@ use codex_protocol::openai_models::GuardianV2TranscriptModelConfig;
+ use codex_protocol::openai_models::MODEL_SPECIALTY_CYBER;
+ use codex_protocol::openai_models::ModelInfo;
+ use codex_protocol::openai_models::ModelOrigin;
++use codex_protocol::protocol::EnvironmentConfigState;
+ use codex_protocol::protocol::TurnEnvironmentSelection;
+ use codex_protocol::protocol::TurnSettingsUpdate;
+ use codex_protocol::protocol::TurnSettingsUpdateOutcome;
+@@ -302,7 +303,15 @@ impl Session {
              service_tier,
          } = update;
          let environments = environment_requests.map(|requests| {
--            requests
-+            let mut selections = requests
-                 .into_iter()
-                 .map(|request| {
-                     TurnEnvironmentSelection::new(request, &self.services.selected_capability_roots)
-                 })
--                .collect::<Vec<_>>()
-+                .collect::<Vec<_>>();
+-            TurnEnvironmentSelection::select_all(requests, &self.services.selected_capability_roots)
++            let mut selections = TurnEnvironmentSelection::select_all(
++                requests,
++                &self.services.selected_capability_roots,
++            );
 +            crate::environment_selection::retain_unavailable_selections(
 +                &self.services.turn_environments.selections(),
 +                &mut selections,
@@ -1058,7 +1078,7 @@ index db3d472a088e07e6a16ce5e3ab1f8c5df13a46e8..22c9805a87713fb4b8d5905734e1e002
          });
          let updates_step_settings =
              updates_model_settings || approvals_reviewer.is_some() || request_country.is_some();
-@@ -366,6 +371,9 @@ impl Session {
+@@ -368,6 +377,9 @@ impl Session {
                      &self.services.turn_environments.environment_manager(),
                      proposed
                          .iter()
@@ -1068,17 +1088,6 @@ index db3d472a088e07e6a16ce5e3ab1f8c5df13a46e8..22c9805a87713fb4b8d5905734e1e002
                          .map(|selection| (selection.environment_id.as_str(), &selection.cwd)),
                  )
                  .map_err(|error| error.to_string())?;
-@@ -484,7 +492,9 @@ fn any_environment_has_full_disk_write(
-                 config.permission_profile.permission_profile(),
-                 &config.workspace_roots,
-             ),
--            EnvironmentConfigState::Pending | EnvironmentConfigState::Failed(_) => return None,
-+            EnvironmentConfigState::Pending
-+            | EnvironmentConfigState::Failed(_)
-+            | EnvironmentConfigState::Unavailable => return None,
-         };
-         Some(
-             profile
 diff --git a/codex-rs/core/src/session/tests.rs b/codex-rs/core/src/session/tests.rs
 index dac19c5bb0da70b969435f4237423f625cb50bd6..610491ef616b624613dc59028ad30d3937c4adeb 100644
 --- a/codex-rs/core/src/session/tests.rs

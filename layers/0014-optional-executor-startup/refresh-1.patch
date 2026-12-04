@@ -1,0 +1,81 @@
+diff --git a/codex-rs/core/src/saffron/executor_startup.rs b/codex-rs/core/src/saffron/executor_startup.rs
+index 00a668f6e0efbfded97d24e44791ae3108d33f8b..b9707c30d58ba9efdef6f02f8b615f33c8580f7d 100644
+--- a/codex-rs/core/src/saffron/executor_startup.rs
++++ b/codex-rs/core/src/saffron/executor_startup.rs
+@@ -105,12 +105,10 @@ pub(crate) async fn prepare(
+         .get::<ImplicitSelection>()
+         .is_some_and(|intent| intent.0);
+     let optional_secondaries = implicit
+-        && startup.selections.first().is_some_and(|selection| {
+-            startup
+-                .manager
+-                .get_environment(&selection.environment_id)
+-                .is_some_and(|environment| !environment.is_remote())
+-        });
++        && startup
++            .manager
++            .default_environment()
++            .is_some_and(|environment| !environment.is_remote());
+     let mut result = AdmittedEnvironments {
+         selections: startup.selections,
+         inherited: startup.inherited,
+diff --git a/codex-rs/core/src/saffron/executor_startup_tests.rs b/codex-rs/core/src/saffron/executor_startup_tests.rs
+index 452f3081265b8b3266416ec9f1abbc2ffb6b53fd..ecb0de37904935612c9f0b123a38f3bf538da841 100644
+--- a/codex-rs/core/src/saffron/executor_startup_tests.rs
++++ b/codex-rs/core/src/saffron/executor_startup_tests.rs
+@@ -36,11 +36,12 @@ async fn optional_secondaries_share_one_deadline_and_keep_the_local_primary() {
+     manager
+         .upsert_environment("second".to_string(), second_url, None)
+         .unwrap();
+-    let selections = vec![
+-        selection("local", &config),
+-        selection("first", &config),
+-        selection("second", &config),
+-    ];
++    let selections = TurnEnvironmentSelection::select_all(
++        ["local", "first", "second"]
++            .map(|id| selection(id, &config).into_request())
++            .into(),
++        &[],
++    );
+     let mut init = ExtensionDataInit::new();
+     record_selection_intent(&mut init, true);
+     let _clock_guard = freeze_clock();
+@@ -65,15 +66,17 @@ async fn optional_secondaries_share_one_deadline_and_keep_the_local_primary() {
+         Instant::now() - started,
+         STARTUP_BUDGET + Duration::from_millis(1)
+     );
+-    assert_eq!(admitted.selections[0].environment_id, LOCAL_ENVIRONMENT_ID);
+     assert_eq!(
+-        admitted.selections[0].config,
+-        EnvironmentConfigState::FromThread
+-    );
+-    assert!(
+-        admitted.selections[1..]
++        admitted
++            .selections
+             .iter()
+-            .all(|selection| selection.config == EnvironmentConfigState::Unavailable)
++            .map(|selection| (selection.environment_id.as_str(), &selection.config))
++            .collect::<Vec<_>>(),
++        vec![
++            ("first", &EnvironmentConfigState::Unavailable),
++            (LOCAL_ENVIRONMENT_ID, &EnvironmentConfigState::FromThread),
++            ("second", &EnvironmentConfigState::Unavailable),
++        ]
+     );
+     assert!(admitted.instructions.is_empty());
+     assert!(!home.path().join("saffron_1.sqlite").exists());
+diff --git a/codex-rs/core/src/session/environment_exclusion_tests.rs b/codex-rs/core/src/session/environment_exclusion_tests.rs
+index de918ee031dc63a93596fe84e76df82cfb5fd18c..c065340023cf41a680f1d7c8024ea3b04185de3f 100644
+--- a/codex-rs/core/src/session/environment_exclusion_tests.rs
++++ b/codex-rs/core/src/session/environment_exclusion_tests.rs
+@@ -6,7 +6,7 @@ use pretty_assertions::assert_eq;
+ #[tokio::test]
+ async fn excluded_executor_rejects_late_owner_configuration() {
+     let (session, context) = make_session_and_context().await;
+-    let environment = context.initial_environments.primary().unwrap();
++    let environment = context.initial_environments.single_local_environment().unwrap();
+     let owner_config = environment.config().clone();
+     let mut excluded = environment.selection.clone();
+     excluded.environment_id = "excluded".to_string();
