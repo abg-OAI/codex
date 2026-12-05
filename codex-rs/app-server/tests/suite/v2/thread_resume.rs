@@ -4867,14 +4867,18 @@ async fn cold_paginated_resume_restores_usage_without_loading_turns(compacted: b
         .with_codex_home(codex_home.path())
         .build_initialized()
         .await?;
-    for (method, params) in [
-        ("thread/resume", json!({"threadId": child.thread.id})),
-        ("thread/resume", json!({"threadId": child.thread.id})),
-        ("thread/fork", json!({"threadId": child.thread.id})),
-    ] {
-        let id = app_server.send_raw_request(method, Some(params)).await?;
-        let _: serde_json::Value = app_server.read_response(id).await?;
+    for _ in 0..2 {
+        let id = app_server
+            .send_raw_request("thread/resume", Some(json!({"threadId": child.thread.id})))
+            .await?;
+        let resumed: ThreadResumeResponse = app_server.read_response(id).await?;
+        assert!(resumed.thread.turns.is_empty());
     }
+    let id = app_server
+        .send_raw_request("thread/fork", Some(json!({"threadId": child.thread.id})))
+        .await?;
+    let grandchild: ThreadForkResponse = app_server.read_response(id).await?;
+    assert!(grandchild.thread.turns.is_empty());
     app_server
         .read_stream_until_notification_message("thread/started")
         .await?;
