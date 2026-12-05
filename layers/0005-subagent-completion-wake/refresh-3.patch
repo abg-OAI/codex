@@ -1,0 +1,20 @@
+diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
+index befb8fa4ee7a273d4c7f5aed377c7c59a8451921..f378492c30b3e1db961f509a4e54c59e5fb9eac4 100644
+--- a/codex-rs/core/src/agent/control_tests.rs
++++ b/codex-rs/core/src/agent/control_tests.rs
+@@ -5111,6 +5111,7 @@ async fn multi_agent_completion_starts_idle_parent_turn(version: MultiAgentVersi
+             EventMsg::TurnComplete(TurnCompleteEvent {
+                 root_turn_id: None,
+                 turn_id: worker_turn.sub_id.clone(),
++                client_turn_id: None,
+                 started_at: None,
+                 last_agent_message: Some("done".to_string()),
+                 error: None,
+@@ -5209,6 +5210,7 @@ async fn multi_agent_completion_can_defer_idle_parent_turn(version: MultiAgentVe
+             EventMsg::TurnComplete(TurnCompleteEvent {
+                 root_turn_id: None,
+                 turn_id: worker_turn.sub_id.clone(),
++                client_turn_id: None,
+                 started_at: None,
+                 last_agent_message: Some("done".to_string()),
+                 error: None,

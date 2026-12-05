@@ -1,0 +1,12 @@
+diff --git a/codex-rs/core/src/session/persistence_repair.rs b/codex-rs/core/src/session/persistence_repair.rs
+index b7ab331807b673c43e2e487a7122298b5b93f219..37e7908b1cb56a2ed107ac30204380faa83b0bdf 100644
+--- a/codex-rs/core/src/session/persistence_repair.rs
++++ b/codex-rs/core/src/session/persistence_repair.rs
+@@ -238,6 +238,7 @@ impl Session {
+                         TurnStartedEvent {
+                             turn_attribution: None,
+                             turn_id: turn_id.clone(),
++                            client_turn_id: None,
+                             root_turn_id: None,
+                             trace_id: None,
+                             started_at: None,

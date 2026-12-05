@@ -1,0 +1,12 @@
+diff --git a/codex-rs/app-server/tests/suite/v2/thread_fork.rs b/codex-rs/app-server/tests/suite/v2/thread_fork.rs
+index 562d76182ea8a208765bf0b39534ba33ac8d5342..816c93b4357bd99a1f2069f4be16a863ae44d8f9 100644
+--- a/codex-rs/app-server/tests/suite/v2/thread_fork.rs
++++ b/codex-rs/app-server/tests/suite/v2/thread_fork.rs
+@@ -221,6 +221,7 @@ async fn thread_fork_creates_new_thread_and_emits_started() -> Result<()> {
+         EventMsg::TurnStarted(TurnStartedEvent {
+             turn_attribution: None,
+             turn_id: "saved-turn".into(),
++            client_turn_id: None,
+             root_turn_id: None,
+             trace_id: None,
+             started_at: None,

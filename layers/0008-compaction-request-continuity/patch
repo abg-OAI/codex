@@ -584,7 +584,7 @@ index 950e78fa58499578b67c16ffff522d5cf4ab86db..23e30f6f9250ec249893b1a09fb063fb
      let reviewer_compaction_hash = reviewer_compaction_hash(sess, turn_context).await;
      let installed = if let Some((prefix, model_info, cutoff_world_state)) = prefix {
 diff --git a/codex-rs/core/src/compact_remote_v2_media_budget_tests.rs b/codex-rs/core/src/compact_remote_v2_media_budget_tests.rs
-index 952714e648a3d6ca61ec1a8e2f67607ca85748de..45dcdd9bb06ab24da5ceb319f56cebaf22aefbf5 100644
+index 35e092531911584fb5ca42a2684e66ecf683356e..79dae54a44a4f9566760e168b2dcf2e11f98bfaa 100644
 --- a/codex-rs/core/src/compact_remote_v2_media_budget_tests.rs
 +++ b/codex-rs/core/src/compact_remote_v2_media_budget_tests.rs
 @@ -62,6 +62,7 @@ fn trim(items: Vec<ResponseItem>, max_tokens: usize) -> Vec<ResponseItem> {
@@ -603,15 +603,15 @@ index 952714e648a3d6ca61ec1a8e2f67607ca85748de..45dcdd9bb06ab24da5ceb319f56cebaf
              )
              .into_iter()
              .map(ResponseItemEnvelope::into_item)
-@@ -218,6 +220,7 @@ fn file_audio_cutoff_does_not_backfill_older_uncharged_media() {
+@@ -225,6 +227,7 @@ fn file_audio_cutoff_does_not_backfill_older_uncharged_media() {
              max_tokens,
              image_budget,
              &FileAudioDurations::default(),
 +            None,
-         )
-         .into_iter()
-         .map(ResponseItemEnvelope::into_item)
-@@ -273,6 +276,7 @@ fn older_media_keeps_both_labels_or_is_dropped_after_file_audio_fits() {
+         );
+         let [
+             ResponseItemEnvelope {
+@@ -284,6 +287,7 @@ fn older_media_keeps_both_labels_or_is_dropped_after_file_audio_fits() {
                      budget,
                      image_budget,
                      &FileAudioDurations::default(),
@@ -619,7 +619,7 @@ index 952714e648a3d6ca61ec1a8e2f67607ca85748de..45dcdd9bb06ab24da5ceb319f56cebaf
                  );
                  let [
                      ResponseItemEnvelope {
-@@ -370,7 +374,8 @@ fn image_treatment_preserves_text_only_boundary_behavior() {
+@@ -381,7 +385,8 @@ fn image_treatment_preserves_text_only_boundary_behavior() {
                  vec![source.clone()],
                  max_tokens,
                  RetainedImageBudget::Enabled,
@@ -629,7 +629,7 @@ index 952714e648a3d6ca61ec1a8e2f67607ca85748de..45dcdd9bb06ab24da5ceb319f56cebaf
              ),
              truncate_retained_messages_for_remote_compaction(
                  &Default::default(),
-@@ -403,7 +408,8 @@ fn image_treatment_preserves_client_developer_boundary_behavior() {
+@@ -414,7 +419,8 @@ fn image_treatment_preserves_client_developer_boundary_behavior() {
                  vec![source.clone()],
                  max_tokens,
                  RetainedImageBudget::Enabled,
@@ -1170,12 +1170,12 @@ index 87e5b92b6c4f9eb89d6447aa3a1ff6935504bc73..dac19c5bb0da70b969435f4237423f62
      let (window_number, window_ids) = session.advance_auto_compact_window().await;
      rollout_items.push(RolloutItem::Compacted(Box::new(CompactedItem {
 diff --git a/codex-rs/history/src/lib.rs b/codex-rs/history/src/lib.rs
-index 769b2562b88fd39e10b5563579abd57f5e8265ea..38900e62c28a56a58ca5e8d9ca83355b1c21a0e0 100644
+index a50fa70eef03679c15fe7aee4216ffefbbd9948f..27f1c8fa55f90b67bdbf6f3ef8d2af4f87d9dbbe 100644
 --- a/codex-rs/history/src/lib.rs
 +++ b/codex-rs/history/src/lib.rs
-@@ -93,6 +93,11 @@ pub struct CodexHarnessMetadata {
-     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-     pub image_replay_sources: Vec<ImageReplaySource>,
+@@ -113,6 +113,11 @@ pub struct CodexHarnessMetadata {
+     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+     pub omitted_tool_audio_transcripts: BTreeSet<String>,
 
 +    /// Namespaced host extension checkpoints, never sent as model input.
 +    /// Unknown namespaces survive persistence without acquiring harness meaning.
