@@ -1,0 +1,12 @@
+diff --git a/codex-rs/core/src/saffron/fork_thread/tests.rs b/codex-rs/core/src/saffron/fork_thread/tests.rs
+index 9c71852ffb1e5a3a024d2e4ee522ca90f869ba62..244069648e190137368471bcfeddc4a066181ac8 100644
+--- a/codex-rs/core/src/saffron/fork_thread/tests.rs
++++ b/codex-rs/core/src/saffron/fork_thread/tests.rs
+@@ -527,6 +527,7 @@ fn turn_started(turn_id: &str) -> RolloutItem {
+     RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+         turn_attribution: None,
+         turn_id: turn_id.to_string(),
++        client_turn_id: None,
+         root_turn_id: None,
+         trace_id: None,
+         started_at: None,

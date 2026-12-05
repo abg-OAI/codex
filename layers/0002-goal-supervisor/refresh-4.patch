@@ -1,0 +1,12 @@
+diff --git a/codex-rs/core/src/saffron/goal_supervisor/notification_tests.rs b/codex-rs/core/src/saffron/goal_supervisor/notification_tests.rs
+index 9006199e2d7a198c90002454d6c81e1a56fed9a5..c8a6060fe46d6882416081337d21159b807cbf66 100644
+--- a/codex-rs/core/src/saffron/goal_supervisor/notification_tests.rs
++++ b/codex-rs/core/src/saffron/goal_supervisor/notification_tests.rs
+@@ -52,6 +52,7 @@ async fn supervisor_failure_does_not_queue_a_parent_completion_message() {
+             EventMsg::TurnComplete(TurnCompleteEvent {
+                 root_turn_id: None,
+                 turn_id: turn.sub_id.clone(),
++                client_turn_id: None,
+                 started_at: None,
+                 last_agent_message: None,
+                 error: None,
