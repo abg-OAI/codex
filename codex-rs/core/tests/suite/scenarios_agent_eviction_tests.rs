@@ -247,6 +247,15 @@ async fn idle_eviction_preserves_worker_context_for_followup(
                 })
                 .await?;
             assert_eq!(outcome.await?, TurnSettingsUpdateOutcome::Applied);
+            let sends_final_answer = version == MultiAgentVersion::V2 || tool == "spawn_agent";
+            if sends_final_answer {
+                responses::mount_sse_once_match(
+                    &server,
+                    wiremock::matchers::header("thread-id", parent_id.clone()),
+                    sse(vec![ev_completed("parent-read-worker-result")]),
+                )
+                .await;
+            }
             let events = if version == MultiAgentVersion::V3 && tool == wake_tool {
                 // Drain while the worker is still running and the root is idle.
                 admission.0.store(true, Ordering::SeqCst);
@@ -258,13 +267,12 @@ async fn idle_eviction_preserves_worker_context_for_followup(
                         "send_message",
                         &json!({"target": "/root", "message": answer}).to_string(),
                     ),
-                    ev_function_call_with_namespace(
-                        "stop",
-                        "collaboration",
-                        "stop_agent",
-                        r#"{"target":"/root/worker"}"#,
+                    responses::ev_function_call(
+                        "report-fence",
+                        "client_echo",
+                        r#"{"message":"report sent"}"#,
                     ),
-                    ev_completed("worker-stopped"),
+                    ev_completed("worker-reported"),
                 ]
             } else {
                 vec![
@@ -289,17 +297,50 @@ async fn idle_eviction_preserves_worker_context_for_followup(
                     },
                 })
                 .await?;
+            if version == MultiAgentVersion::V3 && tool == wake_tool {
+                let fence = wait_for_event_match(&child, |event| match event {
+                    EventMsg::DynamicToolCallRequest(call) => Some(call.clone()),
+                    _ => None,
+                })
+                .await;
+                assert_eq!(fence.call_id, "report-fence");
+                submit_thread_settings(&test.codex, ThreadSettingsOverrides::default()).await?;
+                assert!(!test.codex.has_active_turn().await);
+                responses::mount_sse_once_match(
+                    &server,
+                    wiremock::matchers::header("thread-id", id.to_string()),
+                    sse(vec![
+                        ev_function_call_with_namespace(
+                            "stop",
+                            "collaboration",
+                            "stop_agent",
+                            r#"{"target":"/root/worker"}"#,
+                        ),
+                        ev_completed("worker-stopped"),
+                    ]),
+                )
+                .await;
+                child
+                    .submit(Op::DynamicToolResponse {
+                        id: fence.call_id,
+                        response: DynamicToolResponse {
+                            content_items: Vec::new(),
+                            success: true,
+                        },
+                    })
+                    .await?;
+            }
             wait_for_event(&child, |event| matches!(event, EventMsg::TurnComplete(_))).await;
             ThreadIdle::wait(&child).await;
+            if sends_final_answer {
+                ThreadIdle::wait(&test.codex).await;
+            }
             submit_thread_settings(&test.codex, ThreadSettingsOverrides::default()).await?;
         }
     }
 
     if version == MultiAgentVersion::V3 {
-        // The settings update fences delivery. Only reopening admission may wake the root.
-        assert!(!test.codex.has_active_turn().await);
-        admission.0.store(false, Ordering::SeqCst);
-        admission.1.send_replace(());
+        // The worker's terminal result finishes admitted work and wakes the parent.
         wake.entered.notified().await;
         // Stop the wake before the parent reads the report, then hand off the idle tree.
         test.codex.submit(Op::Interrupt).await?;
@@ -315,7 +356,7 @@ async fn idle_eviction_preserves_worker_context_for_followup(
             .expect("suspended root");
         assert_eq!(suspended.root_turn_id, None);
         assert_eq!(suspended.wake_root_after, None);
-        // Only the resumed worker's explicit report should survive the interrupted wake.
+        // The parent consumed the first result. Its interrupted wake preserves the explicit report.
         let (history, _, _) = codex_rollout::RolloutRecorder::load_rollout_items(
             &test.codex.rollout_path().expect("root rollout"),
         )
@@ -333,8 +374,12 @@ async fn idle_eviction_preserves_worker_context_for_followup(
         assert!(
             matches!(
                 reports.as_slice(),
-                [[_, AgentMessageInputContent::EncryptedContent { encrypted_content }]]
-                    if encrypted_content == "I will continue with Mira using the new API."
+                [completion, [_, AgentMessageInputContent::EncryptedContent { encrypted_content }], stopped]
+                    if codex_protocol::models::plaintext_agent_message_content(completion)
+                        .is_some_and(|text| text.contains("Mira owns the API migration."))
+                        && encrypted_content == "I will continue with Mira using the new API."
+                        && codex_protocol::models::plaintext_agent_message_content(stopped)
+                            .is_some_and(|text| text.contains("Message Type: FINAL_ANSWER"))
             ),
             "{reports:?}"
         );
@@ -343,7 +388,6 @@ async fn idle_eviction_preserves_worker_context_for_followup(
     // Preserve each stream's complete history while removing parent/child scheduling order.
     requests
         .sort_by_key(|request| request.header("thread-id").as_deref() != Some(parent_id.as_str()));
-    assert_eq!(requests.len(), 10);
     let temporary_workspaces: Vec<_> = requests
         .iter()
         .map(|request| {
@@ -356,16 +400,23 @@ async fn idle_eviction_preserves_worker_context_for_followup(
                 .contains("turn-only-workspace")
         })
         .collect();
-    assert_eq!(
-        temporary_workspaces,
-        [
-            false, false, false, false, false, false, false, true, false, true
-        ]
-    );
+    let parent_requests = if version == MultiAgentVersion::V3 {
+        7
+    } else {
+        8
+    };
+    let (parent_workspaces, worker_workspaces) = temporary_workspaces.split_at(parent_requests);
+    assert!(parent_workspaces.iter().all(|temporary| !temporary));
+    let expected_worker_workspaces: &[_] = if version == MultiAgentVersion::V3 {
+        &[false, true, false, true, true]
+    } else {
+        &[false, true, false, true]
+    };
+    assert_eq!(worker_workspaces, expected_worker_workspaces);
     let (snapshot, description) = if version == MultiAgentVersion::V3 {
         (
             "idle_eviction_v3_send_message",
-            "A V3 worker finishes without sending an automatic result. After eviction an encrypted message wakes the same worker, which reports to the idle parent and stops.",
+            "A V3 worker wakes its parent with its first result. After eviction an encrypted message wakes the same worker, which reports explicitly to its idle parent and stops.",
         )
     } else {
         (
