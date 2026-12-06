@@ -1,0 +1,13 @@
+diff --git a/codex-rs/core/src/saffron/fork_thread.rs b/codex-rs/core/src/saffron/fork_thread.rs
+index 17ce4952c32e13489c501a3c404ac93375798599..ea6123ada2548a641500ea1970b03323d2d59cab 100644
+--- a/codex-rs/core/src/saffron/fork_thread.rs
++++ b/codex-rs/core/src/saffron/fork_thread.rs
+@@ -349,7 +349,7 @@ impl ToolExecutor<ToolInvocation> for Handler {
+     fn spec(&self) -> ToolSpec {
+         ToolSpec::Namespace(ResponsesApiNamespace {
+             name: "saffron".to_string(),
+-            description: "Saffron extensions for independent thread and task coordination.".to_string(),
++            description: crate::saffron::NAMESPACE_DESCRIPTION.into(),
+             tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
+                 name: "fork_thread".to_string(),
+                 description: "Start an independent persistent root thread with this thread's completed history, excluding the current turn. Supply its assignment in prompt. The fork inherits model, working directory and permissions, but no goal. Reasoning effort is inherited unless reasoning_effort is supplied. It runs independently without a completion notification to this thread. Desktop placement is best effort: section overrides inherit_section and creates the named section if absent; otherwise inheritance defaults to true. Placement failure never undoes the fork. If status is created_not_started, recover using the returned thread_id instead of forking again.".to_string(),

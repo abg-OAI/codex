@@ -1,0 +1,14 @@
+diff --git a/codex-rs/core/src/saffron/promote_subagent.rs b/codex-rs/core/src/saffron/promote_subagent.rs
+index 04d3fb601591267de883ecc09cb3d5e76df17d69..2a81db5edbf1467f9aca3feafe1ae3d338003192 100644
+--- a/codex-rs/core/src/saffron/promote_subagent.rs
++++ b/codex-rs/core/src/saffron/promote_subagent.rs
+@@ -74,7 +74,8 @@ impl ToolExecutor<ToolInvocation> for Handler {
+     }
+     fn spec(&self) -> ToolSpec {
+         ToolSpec::Namespace(ResponsesApiNamespace {
+-            name: "saffron".into(), description: "Saffron thread lifecycle extensions.".into(),
++            name: "saffron".into(),
++            description: crate::saffron::NAMESPACE_DESCRIPTION.into(),
+             tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
+                 name: "promote_subagent".into(),
+                 description: "Promote a completed, loaded subagent in this root's tree to a new independent persistent thread, preserving its full history and effective settings. All open descendants must also be loaded and completed, with no pending work or terminal processes. Creates an idle standalone thread before retiring the original subtree; does not transfer a goal or running tasks. Returns the new thread_id. Retry with {\"target\":\"<source_thread_id>\"} to reconcile the same destination after the task name is retired. Retirement proceeds from descendants to the source; a failure can leave some members already closed. If status is not promoted, inspect that destination and the reported error rather than making another fork.".into(),

@@ -1,0 +1,26 @@
+diff --git a/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs b/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
+index e071e95f9dd524790dfe6802375f5c3a613286e8..12b6f4e92fc99ec864766aa59b2498860eb5b7a1 100644
+--- a/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
++++ b/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
+@@ -36,8 +36,9 @@ async fn root_can_edit_its_active_goal_without_changing_other_goal_state() -> Re
+         vec![
+             responses::sse(vec![
+                 responses::ev_response_created("create-goal"),
+-                responses::ev_function_call(
++                responses::ev_function_call_with_namespace(
+                     "create-goal-call",
++                    "goals",
+                     "create_goal",
+                     &json!({
+                         "objective": "ship the release",
+@@ -59,8 +60,9 @@ async fn root_can_edit_its_active_goal_without_changing_other_goal_state() -> Re
+             ]),
+             responses::sse(vec![
+                 responses::ev_response_created("complete-goal"),
+-                responses::ev_function_call(
++                responses::ev_function_call_with_namespace(
+                     "complete-goal-call",
++                    "goals",
+                     "update_goal",
+                     &json!({ "status": "complete" }).to_string(),
+                 ),

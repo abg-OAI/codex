@@ -1,0 +1,24 @@
+diff --git a/codex-rs/app-server/tests/suite/v2/saffron_archive_self.rs b/codex-rs/app-server/tests/suite/v2/saffron_archive_self.rs
+index 4076a2a059358e25851658d538d25c8cc61ec76b..6de656209994bda7d60ccf8cde46a5f4318d0f80 100644
+--- a/codex-rs/app-server/tests/suite/v2/saffron_archive_self.rs
++++ b/codex-rs/app-server/tests/suite/v2/saffron_archive_self.rs
+@@ -41,7 +41,7 @@ async fn code_mode_archival_terminates_active_goal(after_archive: &str) -> Resul
+     let code = format!(
+         "const marker_command = {};\n\
+          await tools.exec_command({{cmd: {}}});\n\
+-         await tools.create_goal({{objective: 'Finish and archive the disposable test'}});\n\
++         await tools.goals__create_goal({{objective: 'Finish and archive the disposable test'}});\n\
+          text(await tools.saffron__archive_self({{final_message: {}}}));\n{after_archive}",
+         serde_json::to_string(&format!("echo finished > \"{}\"", marker.display()))?,
+         serde_json::to_string(&format!("echo finished > \"{}\"", before_marker.display()))?,
+@@ -128,8 +128,9 @@ async fn native_self_archive_keeps_final_response_across_server_restart(
+         vec![
+             responses::sse(vec![
+                 responses::ev_response_created("goal"),
+-                responses::ev_function_call(
++                responses::ev_function_call_with_namespace(
+                     "goal-call",
++                    "goals",
+                     "create_goal",
+                     &json!({"objective":"Finish and archive this disposable conversation"})
+                         .to_string(),

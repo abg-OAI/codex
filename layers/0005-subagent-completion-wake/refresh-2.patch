@@ -156,21 +156,21 @@ index b6f6c50260546d29c0c58dba104929968059ee5d..1e3a07f2961ab90f5a7b36e3efa4e87e
      } else {
          (
 diff --git a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_followup.snap b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_followup.snap
-index 908919c255990026341d5c899e6290c38fa6fcc1..35a6c4dcee806a5dea445f27019d4737260b8cfb 100644
+index 1d5be264367a4730df56f7e9717b47ab2a1be2c9..2d7379aac4547a44e55ecc392e8f3ba85d1d67e7 100644
 --- a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_followup.snap
 +++ b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_followup.snap
 @@ -6,8 +6,8 @@ Scenario: A parent with no configured environment delegates an API migration, qu
 
  ## Window 1
  -- request 1 (turn) --
--00:additional_tools/developer (2; hash=1efa2dc9d797cace):
--        - namespace/functions; hash=f33f647fee88e25e
-+00:additional_tools/developer (2; hash=251f7d1d26498c52):
-+        - namespace/functions; hash=c68ddc43165c7b14
+-00:additional_tools/developer (2; hash=4d04c69e1cd1dd11):
+-        - namespace/functions; hash=f0a225819133ae09
++00:additional_tools/developer (2; hash=fef8d47d7c6c5ac0):
++        - namespace/functions; hash=6fc0ee64273a6b2c
            - custom/exec
            - function/wait
-           - function/request_user_input
-@@ -34,23 +34,26 @@ Scenario: A parent with no configured environment delegates an API migration, qu
+         - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=a097b9364047b8bb
+@@ -37,23 +37,26 @@ Scenario: A parent with no configured environment delegates an API migration, qu
  07:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Check who owns the API migration.","task_name":"worker"}
  08:function_call_output:{"task_name":"/root/worker"}
  -- request 3 (turn) --
@@ -198,16 +198,16 @@ index 908919c255990026341d5c899e6290c38fa6fcc1..35a6c4dcee806a5dea445f27019d4737
 
 -## Window 2 (after request 6: input diverged at item 03)
 --- request 7 (turn) --
--00:additional_tools/developer (2; hash=1efa2dc9d797cace):
--        - namespace/functions; hash=f33f647fee88e25e
+-00:additional_tools/developer (2; hash=4d04c69e1cd1dd11):
+-        - namespace/functions; hash=f0a225819133ae09
 +## Window 2 (after request 8: input diverged at item 00)
 +-- request 9 (turn) --
-+00:additional_tools/developer (2; hash=0d3bf49c1a831915):
-+        - namespace/functions; hash=24ad9c505513c469
++00:additional_tools/developer (2; hash=2edb302d67132f5f):
++        - namespace/functions; hash=e5eb97a389edecb1
            - custom/exec
            - function/wait
-           - function/request_user_input
-@@ -72,19 +75,19 @@ Scenario: A parent with no configured environment delegates an API migration, qu
+         - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=a097b9364047b8bb
+@@ -78,19 +81,19 @@ Scenario: A parent with no configured environment delegates an API migration, qu
  05:message/user:
      <ENVIRONMENT_CONTEXT>
  06:agent_message
@@ -231,7 +231,7 @@ index 908919c255990026341d5c899e6290c38fa6fcc1..35a6c4dcee806a5dea445f27019d4737
  15:function_call_output:I will continue with Mira using the new API.
  16:message/user:
 diff --git a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_v3_send_message.snap b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_v3_send_message.snap
-index f9f0ca904ce02ad11872e171b1c60607e9107c10..fc5e39a81deaeac7e3f17c8cb1355d43cd262b4f 100644
+index 9fd6eba36490c6480970260750bd05a0e3e48d9e..186f50ed08ddd7a4901b386ac71effef1652c8ae 100644
 --- a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_v3_send_message.snap
 +++ b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__agent_eviction__idle_eviction_v3_send_message.snap
 @@ -2,12 +2,12 @@
@@ -243,14 +243,14 @@ index f9f0ca904ce02ad11872e171b1c60607e9107c10..fc5e39a81deaeac7e3f17c8cb1355d43
 
  ## Window 1
  -- request 1 (turn) --
--00:additional_tools/developer (2; hash=9d31d4d6c0422f40):
--        - namespace/functions; hash=f33f647fee88e25e
-+00:additional_tools/developer (2; hash=eb2722911908c6cc):
-+        - namespace/functions; hash=c68ddc43165c7b14
+-00:additional_tools/developer (2; hash=f6cda1df82377a17):
+-        - namespace/functions; hash=f0a225819133ae09
++00:additional_tools/developer (2; hash=656b570d28bc0cae):
++        - namespace/functions; hash=6fc0ee64273a6b2c
            - custom/exec
            - function/wait
-           - function/request_user_input
-@@ -33,22 +33,24 @@ Scenario: A V3 worker finishes without sending an automatic result. After evicti
+         - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=5a8e688fb27f3fd9
+@@ -36,22 +36,24 @@ Scenario: A V3 worker finishes without sending an automatic result. After evicti
  07:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Check who owns the API migration.","task_name":"worker"}
  08:function_call_output:{"task_name":"/root/worker"}
  -- request 3 (turn) --
@@ -275,19 +275,19 @@ index f9f0ca904ce02ad11872e171b1c60607e9107c10..fc5e39a81deaeac7e3f17c8cb1355d43
 +13:message/user:
 +    Run send_message for the API migration.
  -- request 7 (turn) --
--00:additional_tools/developer (2; hash=9d31d4d6c0422f40):
--        - namespace/functions; hash=f33f647fee88e25e
+-00:additional_tools/developer (2; hash=f6cda1df82377a17):
+-        - namespace/functions; hash=f0a225819133ae09
 +14:function_call/collaboration.send_message:{"message":"Continue the migration using the new API.","target":"worker"}
 +15:function_call_output:
 +
 +## Window 2 (after request 7: input diverged at item 00)
 +-- request 8 (turn) --
-+00:additional_tools/developer (2; hash=a7d1a64866769f43):
-+        - namespace/functions; hash=24ad9c505513c469
++00:additional_tools/developer (2; hash=4f0f371ee45f2619):
++        - namespace/functions; hash=e5eb97a389edecb1
            - custom/exec
            - function/wait
-           - function/request_user_input
-@@ -69,22 +71,27 @@ Scenario: A V3 worker finishes without sending an automatic result. After evicti
+         - namespace/collaboration: Tools for spawning and managing sub-agents.; hash=5a8e688fb27f3fd9
+@@ -75,22 +77,27 @@ Scenario: A V3 worker finishes without sending an automatic result. After evicti
  05:message/user:
      <ENVIRONMENT_CONTEXT>
  06:agent_message

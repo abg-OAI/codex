@@ -474,8 +474,10 @@ diff --git a/codex-rs/core/src/saffron/mod.rs b/codex-rs/core/src/saffron/mod.rs
 index d3dfa5a32bb3fc33c5eba5c846a996a8c918ae11..63957c93264bc3f05a964c6af88e8e692b504bef 100644
 --- a/codex-rs/core/src/saffron/mod.rs
 +++ b/codex-rs/core/src/saffron/mod.rs
-@@ -6,6 +6,7 @@
+@@ -6,8 +6,9 @@
  //! only the integration points that upstream registration needs.
+
+ const NAMESPACE_DESCRIPTION: &str = "Saffron tools for coordinating processes, threads, and goals.";
 
  pub(crate) mod await_exec;
 +mod goal_edit;

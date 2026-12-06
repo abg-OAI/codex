@@ -256,10 +256,10 @@ index 306f5dd81fa301584b49aba242be8902305c03ca..8143b11fb4d79a5aa01fa461d10aa353
              runtime.residency.remove(thread_id);
              teardown.complete();
 diff --git a/codex-rs/core/src/agent/control/spawn.rs b/codex-rs/core/src/agent/control/spawn.rs
-index 0f5743496116d2f25160e30b2ad6b74b8ae87a24..f1c6f3abd7c62d3b8461113e05987c2a055b3720 100644
+index 520b41825d99458070ca502abd705a144f296301..3e10428859af102baf8c0ae910a56a8462d868dc 100644
 --- a/codex-rs/core/src/agent/control/spawn.rs
 +++ b/codex-rs/core/src/agent/control/spawn.rs
-@@ -337,6 +337,13 @@ impl LocalAgentControl {
+@@ -343,6 +343,13 @@ impl LocalAgentControl {
          let stored_reasoning_effort = stored_thread.reasoning_effort.clone();
          let stored_source = stored_thread.source.clone();
          let stored_parent_thread_id = stored_thread.parent_thread_id;
@@ -273,7 +273,7 @@ index 0f5743496116d2f25160e30b2ad6b74b8ae87a24..f1c6f3abd7c62d3b8461113e05987c2a
          let history =
              load_agent_model_context(&state, thread_id, stored_thread.history_mode).await?;
          let initial_history = InitialHistory::Resumed(ResumedHistory {
-@@ -384,6 +391,7 @@ impl LocalAgentControl {
+@@ -393,6 +400,7 @@ impl LocalAgentControl {
              None
          };
          config.model_reasoning_effort = stored_reasoning_effort;
@@ -281,16 +281,16 @@ index 0f5743496116d2f25160e30b2ad6b74b8ae87a24..f1c6f3abd7c62d3b8461113e05987c2a
          if let Some(role_name) = session_source.get_agent_role() {
              let runtime_approval_policy = config.permissions.approval_policy.value();
              let runtime_approvals_reviewer = config.approvals_reviewer;
-@@ -654,7 +662,7 @@ impl LocalAgentControl {
+@@ -663,7 +671,7 @@ impl LocalAgentControl {
                  tokio::spawn(async move {
                      let _membership = membership;
                      let residency_pin = runtime.pin_v2_residency(&reloaded_thread.thread).await?;
 -                    runtime.registry.clear_evicted_environments(thread_id);
 +                    runtime.registry.clear_evicted_runtime_settings(thread_id);
-                     residency_slot.commit(reloaded_thread.thread_id);
+                     residency_slot.commit();
                      // Register before listeners can forward events from the resumed thread.
                      if let Some(client_metadata) = subagent_analytics {
-@@ -676,7 +684,9 @@ impl LocalAgentControl {
+@@ -685,7 +693,9 @@ impl LocalAgentControl {
                      if let Some(parent_thread_id) = owner_thread_id {
                          self.validate_loaded_v2_child(&thread, parent_thread_id)?;
                      }
@@ -844,10 +844,10 @@ index 14a1905d1c62e14eb164c63222ed973ee399fc6e..87e5b92b6c4f9eb89d6447aa3a1ff693
          services,
          git_enrichment_policy: GitEnrichmentPolicy::Fresh,
 diff --git a/codex-rs/core/src/thread_manager.rs b/codex-rs/core/src/thread_manager.rs
-index 45acfab09b2f498d58253e36e7d34377ad88ef74..f6caa30794444f716689b206fac52255194609cf 100644
+index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e11c0421d4 100644
 --- a/codex-rs/core/src/thread_manager.rs
 +++ b/codex-rs/core/src/thread_manager.rs
-@@ -129,6 +129,7 @@ use codex_utils_git_discovery::GitRootDiscovery;
+@@ -130,6 +130,7 @@ use codex_utils_git_discovery::GitRootDiscovery;
  use futures::StreamExt;
  use futures::future::BoxFuture;
  use futures::stream::FuturesUnordered;
@@ -855,7 +855,7 @@ index 45acfab09b2f498d58253e36e7d34377ad88ef74..f6caa30794444f716689b206fac52255
  use std::collections::HashSet;
  use std::future::Future;
  use std::path::PathBuf;
-@@ -605,6 +606,9 @@ pub(crate) struct ThreadManagerState {
+@@ -675,6 +676,9 @@ pub(crate) struct ThreadManagerState {
      // Eviction updates this registry and residency together, locking the registry first.
      pub(crate) threads: ThreadRegistry,
      guardian_policy_loader: Option<Arc<dyn GuardianPolicyLoader>>,
@@ -865,15 +865,15 @@ index 45acfab09b2f498d58253e36e7d34377ad88ef74..f6caa30794444f716689b206fac52255
      shared_thread_instructions: shared_instructions::SharedThreadInstructionsProviders,
      thread_created_tx: broadcast::Sender<ThreadId>,
      thread_id_generator: ThreadIdGenerator,
-@@ -709,6 +713,7 @@ impl ThreadManager {
-             state: Arc::new(ThreadManagerState {
+@@ -782,6 +786,7 @@ impl ThreadManager {
+                 settings_update: Semaphore::new(/*permits*/ 1),
                  threads: ThreadRegistry::default(),
                  guardian_policy_loader: None,
 +                thread_ephemeral_intent: std::sync::Mutex::new(HashMap::new()),
                  shared_thread_instructions: Default::default(),
                  thread_created_tx,
                  thread_id_generator: default_thread_id_generator(),
-@@ -923,6 +928,7 @@ impl ThreadManager {
+@@ -1021,6 +1026,7 @@ impl ThreadManager {
                  runtime_auth,
                  threads: ThreadRegistry::default(),
                  guardian_policy_loader: None,
@@ -881,7 +881,7 @@ index 45acfab09b2f498d58253e36e7d34377ad88ef74..f6caa30794444f716689b206fac52255
                  shared_thread_instructions: Default::default(),
                  thread_created_tx,
                  thread_id_generator: default_thread_id_generator(),
-@@ -1277,7 +1283,14 @@ impl ThreadManager {
+@@ -1376,7 +1382,14 @@ impl ThreadManager {
      }
  
      pub async fn get_thread(&self, thread_id: ThreadId) -> CodexResult<Arc<CodexThread>> {
@@ -897,7 +897,7 @@ index 45acfab09b2f498d58253e36e7d34377ad88ef74..f6caa30794444f716689b206fac52255
      }
  
      /// Checks the full registry without exposing any replacement runtime.
-@@ -2102,6 +2115,13 @@ impl ThreadManagerState {
+@@ -2199,6 +2212,13 @@ impl ThreadManagerState {
          }
      }
  
@@ -911,7 +911,7 @@ index 45acfab09b2f498d58253e36e7d34377ad88ef74..f6caa30794444f716689b206fac52255
      pub(crate) fn shared_thread_instructions_provider(
          &self,
          root_thread_id: ThreadId,
-@@ -3210,6 +3230,7 @@ impl ThreadManagerState {
+@@ -3342,6 +3362,7 @@ impl ThreadManagerState {
          registered: &AtomicBool,
      ) -> CodexResult<(NewThread, Option<ServiceTierAcceptance>)> {
          let thread_id = session.thread_id();
@@ -919,7 +919,7 @@ index 45acfab09b2f498d58253e36e7d34377ad88ef74..f6caa30794444f716689b206fac52255
          let event = io.next_event().await?;
          let mut session_configured = match event {
              Event {
-@@ -3286,6 +3307,11 @@ impl ThreadManagerState {
+@@ -3418,6 +3439,11 @@ impl ThreadManagerState {
                  }) {
                      break policy_changed.to_owned();
                  }

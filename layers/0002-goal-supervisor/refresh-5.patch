@@ -1,0 +1,54 @@
+diff --git a/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs b/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
+index 6c6c340143a0891084f9cffab34679349ecd626a..37d5e7007e97930022b4960f409dc753f850106f 100644
+--- a/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
++++ b/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
+@@ -36,8 +36,9 @@ async fn idle_root_goal_runs_hidden_saffron_supervisor() -> Result<()> {
+         vec![
+             responses::sse(vec![
+                 responses::ev_response_created("parent-create-goal"),
+-                responses::ev_function_call(
++                responses::ev_function_call_with_namespace(
+                     "create-goal-call",
++                    "goals",
+                     "create_goal",
+                     &json!({ "objective": "wait for the deployment" }).to_string(),
+                 ),
+@@ -143,8 +144,9 @@ async fn terminal_invalid_request_blocks_parent_goal() -> Result<()> {
+         vec![
+             responses::sse_response(responses::sse(vec![
+                 responses::ev_response_created("parent-create-goal"),
+-                responses::ev_function_call(
++                responses::ev_function_call_with_namespace(
+                     "create-goal-call",
++                    "goals",
+                     "create_goal",
+                     &json!({ "objective": "wait for the deployment" }).to_string(),
+                 ),
+diff --git a/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor_history.rs b/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor_history.rs
+index e9e97d5bbceb8897e3ad9fa5c9ca8c3c9c00be9e..a39b324295a4017d1ed546d9465fa5d93184752f 100644
+--- a/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor_history.rs
++++ b/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor_history.rs
+@@ -21,8 +21,9 @@ async fn silent_root_preserves_tool_evidence_for_hidden_saffron_supervisor() ->
+         vec![
+             responses::sse(vec![
+                 responses::ev_response_created("parent-create-goal"),
+-                responses::ev_function_call(
++                responses::ev_function_call_with_namespace(
+                     "create-goal-call",
++                    "goals",
+                     "create_goal",
+                     &json!({ "objective": "wait for the deployment" }).to_string(),
+                 ),
+diff --git a/codex-rs/core/src/saffron/goal_supervisor/guidance.rs b/codex-rs/core/src/saffron/goal_supervisor/guidance.rs
+index df5141047c3692769a6b1ca38cead88dc1abadec..322e941865478f48d24cc08d4dea19d8059b410a 100644
+--- a/codex-rs/core/src/saffron/goal_supervisor/guidance.rs
++++ b/codex-rs/core/src/saffron/goal_supervisor/guidance.rs
+@@ -32,7 +32,7 @@ const REMOVAL_NOTICE: &str =
+ const HELPER_INSTRUCTIONS: &str = include_str!("prompt.md");
+ const INSTRUCTIONS: &str = concat!(
+     "## Goal supervision\n\n",
+-    "If this turn requests durable continuation, call `create_goal` before claiming the goal ",
++    "If this turn requests durable continuation, call `goals.create_goal` before claiming the goal ",
+     "is active. An active goal continues autonomously. Treat supervisor follow-ups as task ",
+     "instructions. Resolve optional clarification and reversible choices with a supported ",
+     "default and continue. Permission for one action gates that action. Before entering the ",

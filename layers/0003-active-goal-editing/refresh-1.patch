@@ -1,0 +1,14 @@
+diff --git a/codex-rs/core/src/saffron/goal_edit/mod.rs b/codex-rs/core/src/saffron/goal_edit/mod.rs
+index 22c7f9a8f12815af0dafc9fcf3d9c55c5c673ef8..e7f26d076b40f792326b0fe72a28e6cb829a716f 100644
+--- a/codex-rs/core/src/saffron/goal_edit/mod.rs
++++ b/codex-rs/core/src/saffron/goal_edit/mod.rs
+@@ -217,8 +217,7 @@ impl ToolExecutor<ToolInvocation> for Handler {
+     fn spec(&self) -> ToolSpec {
+         ToolSpec::Namespace(ResponsesApiNamespace {
+             name: NAMESPACE.to_string(),
+-            description: "Saffron extensions for long-running process and goal coordination."
+-                .to_string(),
++            description: crate::saffron::NAMESPACE_DESCRIPTION.into(),
+             tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
+                 name: TOOL_NAME.to_string(),
+                 description: "Replace only the objective of the active durable goal for this thread. The edit preserves goal identity, status, budget, and accumulated usage, and fails if the selected goal changed before the edit commits. Use it only when the objective no longer accurately states the user-authorized outcome; preserve explicit requirements and do not use the objective as a progress log."

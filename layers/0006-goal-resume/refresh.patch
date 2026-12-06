@@ -1,0 +1,26 @@
+diff --git a/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs b/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
+index e4e7e271414777389e96511a8b5765b1439ed580..4e09b871021e7f00cd151b0667ffae045023d4f7 100644
+--- a/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
++++ b/codex-rs/app-server/tests/suite/v2/saffron_goal_supervisor.rs
+@@ -149,8 +149,9 @@ async fn root_can_resume_a_paused_goal_and_account_subsequent_work() -> Result<(
+             ]),
+             responses::sse(vec![
+                 responses::ev_response_created("observe-goal"),
+-                responses::ev_function_call(
++                responses::ev_function_call_with_namespace(
+                     "observe-goal-call",
++                    "goals",
+                     "get_goal",
+                     &json!({}).to_string(),
+                 ),
+@@ -158,8 +159,9 @@ async fn root_can_resume_a_paused_goal_and_account_subsequent_work() -> Result<(
+             ]),
+             responses::sse(vec![
+                 responses::ev_response_created("complete-goal"),
+-                responses::ev_function_call(
++                responses::ev_function_call_with_namespace(
+                     "complete-goal-call",
++                    "goals",
+                     "update_goal",
+                     &json!({ "status": "complete" }).to_string(),
+                 ),
