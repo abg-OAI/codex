@@ -23,6 +23,7 @@ use codex_protocol::openai_models::GuardianV2TranscriptModelConfig;
 use codex_protocol::openai_models::MODEL_SPECIALTY_CYBER;
 use codex_protocol::openai_models::ModelInfo;
 use codex_protocol::openai_models::ModelOrigin;
+use codex_protocol::protocol::EnvironmentConfigState;
 use codex_protocol::protocol::MultiAgentVersion;
 use codex_protocol::protocol::TurnEnvironmentSelection;
 use codex_protocol::protocol::TurnSettingsUpdate;
@@ -337,7 +338,15 @@ impl Session {
             service_tier,
         } = update;
         let environments = environment_requests.map(|requests| {
-            TurnEnvironmentSelection::select_all(requests, &self.services.selected_capability_roots)
+            let mut selections = TurnEnvironmentSelection::select_all(
+                requests,
+                &self.services.selected_capability_roots,
+            );
+            crate::environment_selection::retain_unavailable_selections(
+                &self.services.turn_environments.selections(),
+                &mut selections,
+            );
+            selections
         });
         let updates_step_settings =
             updates_model_settings || approvals_reviewer.is_some() || request_country.is_some();
@@ -404,6 +413,9 @@ impl Session {
                     &self.services.turn_environments.environment_manager(),
                     proposed
                         .iter()
+                        .filter(|selection| {
+                            !matches!(selection.config, EnvironmentConfigState::Unavailable)
+                        })
                         .map(|selection| (selection.environment_id.as_str(), &selection.cwd)),
                 )
                 .map_err(|error| error.to_string())?;
