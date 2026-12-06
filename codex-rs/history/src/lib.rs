@@ -113,6 +113,11 @@ pub struct CodexHarnessMetadata {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub omitted_tool_audio_transcripts: BTreeSet<String>,
 
+    /// Namespaced host extension checkpoints, never sent as model input.
+    /// Unknown namespaces survive persistence without acquiring harness meaning.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub extensions: std::collections::BTreeMap<String, serde_json::Value>,
+
     /// Complete retained records actually delivered by this Guardian message. Host-only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guardian_sources: Vec<RetainedSource>,
