@@ -1,0 +1,13 @@
+diff --git a/codex-rs/core/src/saffron/archive_self.rs b/codex-rs/core/src/saffron/archive_self.rs
+index b50d05323d725edca290ac664ede40bb4618fb2a..2fdf7bb09d4ed7ccfa2a7376572ab8b9a530f9c9 100644
+--- a/codex-rs/core/src/saffron/archive_self.rs
++++ b/codex-rs/core/src/saffron/archive_self.rs
+@@ -288,7 +288,7 @@ impl ToolExecutor<ToolInvocation> for Handler {
+     fn spec(&self) -> ToolSpec {
+         ToolSpec::Namespace(ResponsesApiNamespace {
+             name: "saffron".into(),
+-            description: "Saffron extensions for independent thread and task coordination.".into(),
++            description: crate::saffron::NAMESPACE_DESCRIPTION.into(),
+             tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
+                 name: "archive_self".into(),
+                 description: "End this turn and request archival of this conversation. Use only when the user requested archival and the requested work is ready to stop. Supply optional final_message for the closing assistant response; no further model response is requested. Acceptance stops further tool dispatch and terminates active Code Mode cells, including the calling cell. Do not rely on code after this call running. The scheduled receipt is not confirmation of archival. Accepted steering, a newer turn, interruption, failure, or server restart can cancel archival. Requires a saved root and a running app-server, but not Desktop. Native archival also archives spawned descendants, not independent forks. Takes no thread ID.".into(),

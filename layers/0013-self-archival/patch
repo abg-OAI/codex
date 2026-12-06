@@ -176,9 +176,11 @@ diff --git a/codex-rs/core/src/saffron/mod.rs b/codex-rs/core/src/saffron/mod.rs
 index 4ad09f9286b6230e5bd1d9401b205184d69e55b2..cc05582f7d44a99b371269332c42086e388258a9 100644
 --- a/codex-rs/core/src/saffron/mod.rs
 +++ b/codex-rs/core/src/saffron/mod.rs
-@@ -5,6 +5,7 @@
+@@ -5,8 +5,9 @@
  //! Saffron modules compose those primitives into complete features and export
  //! only the integration points that upstream registration needs.
+
+ const NAMESPACE_DESCRIPTION: &str = "Saffron tools for coordinating processes, threads, and goals.";
 
 +pub(crate) mod archive_self;
  pub(crate) mod await_exec;

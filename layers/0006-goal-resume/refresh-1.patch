@@ -1,0 +1,14 @@
+diff --git a/codex-rs/core/src/saffron/goal_resume.rs b/codex-rs/core/src/saffron/goal_resume.rs
+index b3ad392125f53d39ec19f1b4730321bb30cbf9d8..c576989df69f08519519911df23ea2504e38b863 100644
+--- a/codex-rs/core/src/saffron/goal_resume.rs
++++ b/codex-rs/core/src/saffron/goal_resume.rs
+@@ -172,8 +172,7 @@ impl ToolExecutor<ToolInvocation> for Handler {
+     fn spec(&self) -> ToolSpec {
+         ToolSpec::Namespace(ResponsesApiNamespace {
+             name: NAMESPACE.to_string(),
+-            description: "Saffron extensions for long-running process and goal coordination."
+-                .to_string(),
++            description: crate::saffron::NAMESPACE_DESCRIPTION.into(),
+             tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
+                 name: TOOL_NAME.to_string(),
+                 description: "Resume this thread's paused, blocked, or usage-limited durable goal only when the user or system explicitly requested resumption. The goal keeps its identity, objective, budget, and accumulated usage. Never revoke a stopped state on your own."

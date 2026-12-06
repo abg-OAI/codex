@@ -1,0 +1,13 @@
+diff --git a/codex-rs/core/src/agent/control/retirement.rs b/codex-rs/core/src/agent/control/retirement.rs
+index 8ae20aff0424af4806fab187eb875d194b389eae..1f163e73ad96e981faec8a0c7b21a6e08fbecb3f 100644
+--- a/codex-rs/core/src/agent/control/retirement.rs
++++ b/codex-rs/core/src/agent/control/retirement.rs
+@@ -33,7 +33,7 @@ impl LocalAgentControl {
+         }
+         threads.remove(&id);
+         expected.session.services.mcp_runtime.revoke_ema();
+-        self.forget_v2_residency(id);
++        self.runtime.forget_v2_residency(id);
+         self.runtime.registry.release_spawned_thread(id);
+         self.runtime.mailboxes.remove(id);
+         Ok(())

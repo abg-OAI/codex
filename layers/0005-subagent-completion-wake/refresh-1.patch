@@ -14,7 +14,7 @@ index d4bf78815db24dec1e6980013a8cdc83d87f6faf..85cec829d6ce4f62173179f6d06ad8f0
          &'a self,
          outcome: AgentTurnOutcome,
 diff --git a/codex-rs/core/src/agent/control.rs b/codex-rs/core/src/agent/control.rs
-index a9169c05c9ccc0af486f2a4396d5856d24795963..d4b56d9376ce0d1f1c18839a9d3a47bc9b396fda 100644
+index 069460b16c0c38aa9c84d32a827e266766943e0a..286ff596eafa1351a3ed7b65aec7df05f0c7026a 100644
 --- a/codex-rs/core/src/agent/control.rs
 +++ b/codex-rs/core/src/agent/control.rs
 @@ -293,56 +293,6 @@ impl LocalAgentControl {
@@ -74,8 +74,8 @@ index a9169c05c9ccc0af486f2a4396d5856d24795963..d4b56d9376ce0d1f1c18839a9d3a47bc
      ) -> CodexResult<String> {
          let terminal_result = context.kind == AgentCommunicationKind::Result;
          let publish = || {
-@@ -398,6 +348,24 @@ impl LocalAgentControl {
-             }
+@@ -396,6 +346,24 @@ impl LocalAgentControl {
+             Some(guard) => Some(guard),
              None => self.runtime.pin_v2_residency(&thread).await?,
          };
 +        // Bridge the recipient's ancestry until its submission handler starts
@@ -99,7 +99,7 @@ index a9169c05c9ccc0af486f2a4396d5856d24795963..d4b56d9376ce0d1f1c18839a9d3a47bc
          let delivery = publish();
          let result = submit_loaded_agent_communication(
              agent_id,
-@@ -411,6 +379,13 @@ impl LocalAgentControl {
+@@ -409,6 +377,13 @@ impl LocalAgentControl {
              },
          )
          .await;
@@ -131,7 +131,7 @@ index f49c9fb9bfa6b2ed7c560e0c6f844cbf65b302f9..034359bcb7844f13c9e0521467964377
 
      fn service_tier(&self) -> Option<String> {
 diff --git a/codex-rs/core/src/agent/control/completion.rs b/codex-rs/core/src/agent/control/completion.rs
-index a306bdb03712fce551748347f0812137cf43190d..432fec0e3458b1e7fc83675f3c90355f45c0329d 100644
+index c095698b6ac74ced0b76473bb81f7ebbc1404c58..432fec0e3458b1e7fc83675f3c90355f45c0329d 100644
 --- a/codex-rs/core/src/agent/control/completion.rs
 +++ b/codex-rs/core/src/agent/control/completion.rs
 @@ -1,4 +1,4 @@
@@ -160,7 +160,7 @@ index a306bdb03712fce551748347f0812137cf43190d..432fec0e3458b1e7fc83675f3c90355f
          }
 
          let message = match (&status, outcome.error_info) {
--            // V3 workers report successful results with send_message.
+-            // V3 workers report successful results themselves.
 -            (AgentStatus::Completed(_), _) if version == MultiAgentVersion::V3 => return,
              (AgentStatus::Errored(error), Some(CodexErrorInfo::TooManyDenials)) => {
                  Some(format_guardian_interruption_message(

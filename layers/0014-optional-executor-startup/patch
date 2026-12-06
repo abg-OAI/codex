@@ -1050,18 +1050,18 @@ index 21c5844f9f5d53dcdb88c438a22628d4247e5be4..1796f135be34e230587b85711d93c019
      Some(
          profile
 diff --git a/codex-rs/core/src/session/step_activation.rs b/codex-rs/core/src/session/step_activation.rs
-index b0616b97aaf7d6c6a59736809c7f2c971573c88c..3880c3f2ac8ab5d1164c55d93d3b1ff8a34deaba 100644
+index 2d5461b149a5e732d295e0af63a1c831bc207593..12424446da437a840b18ea72c4da80efdf5827b9 100644
 --- a/codex-rs/core/src/session/step_activation.rs
 +++ b/codex-rs/core/src/session/step_activation.rs
-@@ -21,6 +21,7 @@ use codex_protocol::openai_models::GuardianV2TranscriptModelConfig;
+@@ -23,6 +23,7 @@ use codex_protocol::openai_models::GuardianV2TranscriptModelConfig;
  use codex_protocol::openai_models::MODEL_SPECIALTY_CYBER;
  use codex_protocol::openai_models::ModelInfo;
  use codex_protocol::openai_models::ModelOrigin;
 +use codex_protocol::protocol::EnvironmentConfigState;
+ use codex_protocol::protocol::MultiAgentVersion;
  use codex_protocol::protocol::TurnEnvironmentSelection;
  use codex_protocol::protocol::TurnSettingsUpdate;
- use codex_protocol::protocol::TurnSettingsUpdateOutcome;
-@@ -302,7 +303,15 @@ impl Session {
+@@ -337,7 +338,15 @@ impl Session {
              service_tier,
          } = update;
          let environments = environment_requests.map(|requests| {
@@ -1078,7 +1078,7 @@ index b0616b97aaf7d6c6a59736809c7f2c971573c88c..3880c3f2ac8ab5d1164c55d93d3b1ff8
          });
          let updates_step_settings =
              updates_model_settings || approvals_reviewer.is_some() || request_country.is_some();
-@@ -368,6 +377,9 @@ impl Session {
+@@ -404,6 +413,9 @@ impl Session {
                      &self.services.turn_environments.environment_manager(),
                      proposed
                          .iter()

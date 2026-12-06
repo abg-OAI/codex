@@ -1,0 +1,25 @@
+diff --git a/codex-rs/core/src/saffron/await_exec/handler.rs b/codex-rs/core/src/saffron/await_exec/handler.rs
+index dd79c8980a04d17c3066be700b669a974a499d9c..e34e8103ba8365e90240d3b4c72f54a413b45ea5 100644
+--- a/codex-rs/core/src/saffron/await_exec/handler.rs
++++ b/codex-rs/core/src/saffron/await_exec/handler.rs
+@@ -263,8 +263,7 @@ fn create_tool_spec() -> ToolSpec {
+
+     ToolSpec::Namespace(ResponsesApiNamespace {
+         name: NAMESPACE.to_string(),
+-        description: "Saffron extensions for coordinating long-running exec_command sessions."
+-            .to_string(),
++        description: crate::saffron::NAMESPACE_DESCRIPTION.into(),
+         tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
+             name: TOOL_NAME.to_string(),
+             description: concat!(
+diff --git a/codex-rs/core/src/saffron/mod.rs b/codex-rs/core/src/saffron/mod.rs
+index 893a01ce5ad0bb1789d7b27ce5baad5f8a7a01e8..255b9b115249ad9c6ea8bfc3a5bea980ef1afed0 100644
+--- a/codex-rs/core/src/saffron/mod.rs
++++ b/codex-rs/core/src/saffron/mod.rs
+@@ -5,4 +5,6 @@
+ //! Saffron modules compose those primitives into complete features and export
+ //! only the integration points that upstream registration needs.
+
++const NAMESPACE_DESCRIPTION: &str = "Saffron tools for coordinating processes, threads, and goals.";
++
+ pub(crate) mod await_exec;

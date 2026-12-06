@@ -450,7 +450,7 @@ index f1b10840d1e516a063749c59d7ba60880b496722..adbcdcb039d427d59d3af74b2804dc8f
 +        .expect("hidden helpers should not consume agent capacity");
 +}
 diff --git a/codex-rs/core/src/agent/control/spawn.rs b/codex-rs/core/src/agent/control/spawn.rs
-index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b27eb6fbe 100644
+index 62e2c3e1eb5b3ad2451d98bcd85d1990732cee5f..0619eae14981924964e4ff1e8eae3b27650049ea 100644
 --- a/codex-rs/core/src/agent/control/spawn.rs
 +++ b/codex-rs/core/src/agent/control/spawn.rs
 @@ -28,6 +28,7 @@ use codex_utils_path_uri::PathUri;
@@ -495,7 +495,7 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
      fn validate_loaded_v2_child(
          &self,
          thread: &CodexThread,
-@@ -678,6 +701,7 @@ impl LocalAgentControl {
+@@ -677,6 +700,7 @@ impl LocalAgentControl {
          initial_input: SpawnInitialInput,
          session_source: Option<SessionSource>,
          options: SpawnAgentOptions,
@@ -503,7 +503,7 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
      ) -> CodexResult<(LiveAgent, ThreadConfigSnapshot)> {
          let membership = self.runtime.admit_start()?;
          let spawn_started_at = Instant::now();
-@@ -688,6 +712,7 @@ impl LocalAgentControl {
+@@ -687,6 +711,7 @@ impl LocalAgentControl {
              .as_ref()
              .and_then(SessionSource::parent_thread_id)
              .or(options.parent_thread_id);
@@ -511,7 +511,7 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
          let multi_agent_version = state
              .effective_multi_agent_version_for_spawn(
                  &InitialHistory::New,
-@@ -698,11 +723,12 @@ impl LocalAgentControl {
+@@ -697,7 +722,7 @@ impl LocalAgentControl {
              )
              .await;
          let product_sku = config.apps_mcp_product_sku.clone();
@@ -519,7 +519,11 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
 +        if !hidden_helper && let Some(session_source) = session_source.as_ref() {
              self.ensure_execution_capacity(multi_agent_version, session_source)?;
          }
-         let agent_max_threads = config.effective_agent_max_threads(multi_agent_version);
+         let child_thread_id = if let (Some(parent), Some(generate)) =
+@@ -707,7 +732,8 @@ impl LocalAgentControl {
+         } else {
+             self.runtime.generate_thread_id()
+         };
 -        let spawn_uses_v2_residency = multi_agent_version.uses_v2_runtime()
 +        let spawn_uses_v2_residency = !hidden_helper
 +            && multi_agent_version.uses_v2_runtime()
@@ -528,7 +532,7 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
                  .is_some_and(is_v2_resident_session_source);
 @@ -728,10 +754,13 @@ impl LocalAgentControl {
          } else {
-             agent_max_threads
+             self.runtime.subagent_limit(&config, multi_agent_version)
          };
 -        let mut reservation = self
 -            .runtime
@@ -552,9 +556,9 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
                      /*preferred_agent_nickname*/ None,
                  )?;
                  (Some(session_source), agent_metadata)
-@@ -925,25 +955,29 @@ impl LocalAgentControl {
+@@ -918,25 +948,29 @@ impl LocalAgentControl {
              membership,
-             SpawnOwner::Local,
+             SpawnOwner::Local(residency_slot),
          );
 -        let edge_write_started_at = Instant::now();
 -        let control = self.clone();
@@ -601,7 +605,7 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
          let child_create_started_at = Instant::now();
          let new_thread = state
              .spawn_child_thread(
-@@ -957,9 +991,18 @@ impl LocalAgentControl {
+@@ -950,9 +984,18 @@ impl LocalAgentControl {
              .map_err(|err| err.with_agent_context(AgentErrorContext::ChildStartup))?;
          let child_create = child_create_started_at.elapsed();
          agent_metadata.agent_id = Some(new_thread.thread_id);
@@ -623,7 +627,7 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
          {
              let client_metadata = match state.get_thread(*parent_thread_id).await {
                  Ok(parent_thread) => parent_thread.session.app_server_client_metadata().await,
-@@ -982,7 +1025,7 @@ impl LocalAgentControl {
+@@ -975,7 +1018,7 @@ impl LocalAgentControl {
          }
  
          let durability_wait_started_at = Instant::now();
@@ -632,7 +636,7 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
              new_thread.thread.ensure_rollout_materialized().await;
          }
          let durability_wait = edge_write + durability_wait_started_at.elapsed();
-@@ -1050,7 +1093,9 @@ impl LocalAgentControl {
+@@ -1043,14 +1086,18 @@ impl LocalAgentControl {
              Some(config) => config,
              None => new_thread.thread.config_snapshot().await,
          };
@@ -640,10 +644,8 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
 +        if !hidden_helper {
 +            reservation.commit(agent_metadata.clone());
 +        }
-         if let Some(residency_slot) = residency_slot {
-             residency_slot.commit(new_thread.thread_id);
-         }
-@@ -1059,8 +1104,10 @@ impl LocalAgentControl {
+         let _membership = pending_spawn.disarm();
+
          // Notify a new thread has been created. This notification will be processed by clients
          // to subscribe or drain this newly created thread.
          // TODO(jif) add helper for drain
@@ -656,7 +658,7 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
              let child_reference = agent_metadata
                  .agent_path
                  .as_ref()
-@@ -1270,6 +1317,7 @@ impl LocalAgentControl {
+@@ -1260,6 +1307,7 @@ impl LocalAgentControl {
                  depth,
                  agent_path.or(resumed_agent_path),
                  resumed_agent_role,
@@ -665,33 +667,32 @@ index 8d1c15c040b93314710b076179f06a86bb07c2cf..197e760efa79e2f82e1e95b1cf25054b
              )?,
              other => (other, AgentMetadata::default()),
 diff --git a/codex-rs/core/src/agent/control/spawn_guard.rs b/codex-rs/core/src/agent/control/spawn_guard.rs
-index 2c0a8baaa4c09473607c3e459c2c541c0b7a95a9..91c567fbf3e5ef18034d66a66f058c7a4b0eadc1 100644
+index b701315907ec45a4dee8f85d2b83d80f7e5a2bed..9e3e71ca2ae8eb785dff9a7beb4a442d217da2b4 100644
 --- a/codex-rs/core/src/agent/control/spawn_guard.rs
 +++ b/codex-rs/core/src/agent/control/spawn_guard.rs
-@@ -2,6 +2,7 @@
- //! Graph publication stays owned through cancellation and settles before cleanup closes its edge.
+@@ -3,6 +3,7 @@
 
  use super::AgentTreeMembership;
+ use super::residency::V2ResidencySlot;
 +use crate::agent::registry::AgentRegistry;
  use crate::thread_manager::ThreadManagerState;
  use crate::thread_manager::thread_store_error_kind;
  use codex_agent_graph_store::AgentGraphStoreError;
-@@ -22,6 +23,7 @@ pub(in crate::agent) enum SpawnOwner {
+@@ -23,6 +24,7 @@ pub(in crate::agent) enum SpawnOwner {
  pub(in crate::agent) struct PendingSpawn {
      state: Arc<ThreadManagerState>,
-     pending: Option<(ThreadId, AgentTreeMembership)>,
+     pending: Option<(ThreadId, AgentTreeMembership, SpawnOwner)>,
 +    agent_registry: Option<Arc<AgentRegistry>>,
      edge_write: Option<JoinHandle<CodexResult<bool>>>,
      close_spawn_edge: bool,
-     owner: SpawnOwner,
-@@ -37,12 +39,18 @@ impl PendingSpawn {
+ }
+@@ -37,11 +39,17 @@ impl PendingSpawn {
          Self {
              state,
-             pending: Some((child, membership)),
+             pending: Some((child, membership, owner)),
 +            agent_registry: None,
              edge_write: None,
              close_spawn_edge: false,
-             owner,
          }
      }
 
@@ -703,16 +704,16 @@ index 2c0a8baaa4c09473607c3e459c2c541c0b7a95a9..91c567fbf3e5ef18034d66a66f058c7a
      pub(super) fn set_edge_write(&mut self, edge_write: JoinHandle<CodexResult<bool>>) {
          self.edge_write = Some(edge_write);
      }
-@@ -64,6 +72,7 @@ impl PendingSpawn {
-         let Some((_child, membership)) = self.pending.take() else {
-             unreachable!("pending spawn must own agent-tree membership");
-         };
+@@ -66,6 +74,7 @@ impl PendingSpawn {
+         if let SpawnOwner::Local(Some(slot)) = owner {
+             slot.commit();
+         }
 +        self.agent_registry = None;
          membership
      }
  }
-@@ -73,6 +82,9 @@ impl Drop for PendingSpawn {
-         let Some((child, membership)) = self.pending.take() else {
+@@ -75,6 +84,9 @@ impl Drop for PendingSpawn {
+         let Some((child, membership, owner)) = self.pending.take() else {
              return;
          };
 +        if let Some(registry) = self.agent_registry.take() {
@@ -1120,8 +1121,8 @@ diff --git a/codex-rs/core/src/saffron/mod.rs b/codex-rs/core/src/saffron/mod.rs
 index 893a01ce5ad0bb1789d7b27ce5baad5f8a7a01e8..d3dfa5a32bb3fc33c5eba5c846a996a8c918ae11 100644
 --- a/codex-rs/core/src/saffron/mod.rs
 +++ b/codex-rs/core/src/saffron/mod.rs
-@@ -6,3 +6,25 @@
- //! only the integration points that upstream registration needs.
+@@ -8,3 +8,25 @@
+ const NAMESPACE_DESCRIPTION: &str = "Saffron tools for coordinating processes, threads, and goals.";
 
  pub(crate) mod await_exec;
 +pub(crate) mod goal_scheduler;

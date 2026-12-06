@@ -1,0 +1,14 @@
+diff --git a/codex-rs/core/src/saffron/goal_supervisor/tools.rs b/codex-rs/core/src/saffron/goal_supervisor/tools.rs
+index 4a85d78a61882ceac2e088aa04678b0bb67c8bef..84ad86454e7437a86ede6c83db9ab786c3563d06 100644
+--- a/codex-rs/core/src/saffron/goal_supervisor/tools.rs
++++ b/codex-rs/core/src/saffron/goal_supervisor/tools.rs
+@@ -136,8 +136,7 @@ impl ToolExecutor<ToolInvocation> for Handler {
+     fn spec(&self) -> ToolSpec {
+         ToolSpec::Namespace(ResponsesApiNamespace {
+             name: NAMESPACE.to_string(),
+-            description: "Saffron extensions for long-running process and goal coordination."
+-                .to_string(),
++            description: crate::saffron::NAMESPACE_DESCRIPTION.into(),
+             tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
+                 name: self.kind.name().to_string(),
+                 description: self.kind.description().to_string(),

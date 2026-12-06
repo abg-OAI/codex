@@ -109,18 +109,18 @@ index 8b115a3feacbdc9ccf1bc030c1b83d470bd99eea..50d62e4a4a0cf3bf370dcb41731df152
      turn_context: &TurnContext,
      call_id: String,
 diff --git a/codex-rs/core/src/tools/handlers/mod.rs b/codex-rs/core/src/tools/handlers/mod.rs
-index da4da19939255755fd31634cd8aa72036ba069ab..506fa271efa532be22c51b8c53347f6cc75b3480 100644
+index 61ccaa4b2d455a9df9240df681c482666924b40f..c49162d04216411f0fffa75cd071a1e1ec225d7b 100644
 --- a/codex-rs/core/src/tools/handlers/mod.rs
 +++ b/codex-rs/core/src/tools/handlers/mod.rs
-@@ -1,7 +1,7 @@
- pub(crate) mod apply_patch;
+@@ -2,7 +2,7 @@ pub(crate) mod apply_patch;
  pub(crate) mod apply_patch_spec;
+ mod config;
  mod current_time;
 -mod dynamic;
 +pub(crate) mod dynamic;
+ mod environment_info;
  pub(crate) mod extension_tools;
  mod get_context_remaining;
- pub(crate) mod get_context_remaining_spec;
 diff --git a/codex-rs/core/tests/saffron_compaction_retention.rs b/codex-rs/core/tests/saffron_compaction_retention.rs
 index 09eff960f528d7e757381d012243f791dc4e0b79..2ff625381b7687e37cc4809318a8e945c0679fdd 100644
 --- a/codex-rs/core/tests/saffron_compaction_retention.rs

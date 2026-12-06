@@ -1,0 +1,68 @@
+diff --git a/codex-rs/core/tests/suite/scenarios_agent_message_board.rs b/codex-rs/core/tests/suite/scenarios_agent_message_board.rs
+index 8db16552a0b704b997c1832ab3e1cc90907b45b3..95588c4ba285c70e91574b0896923df32e08468d 100644
+--- a/codex-rs/core/tests/suite/scenarios_agent_message_board.rs
++++ b/codex-rs/core/tests/suite/scenarios_agent_message_board.rs
+@@ -7,6 +7,7 @@ use codex_message_board::PostMetadata;
+ use codex_protocol::items::TurnItem;
+ use codex_protocol::protocol::EventMsg;
+ use codex_protocol::protocol::MultiAgentVersion;
++use codex_protocol::protocol::ThreadHistoryMode;
+ use codex_protocol::protocol::ThreadSettingsOverrides;
+ use codex_protocol::user_input::UserInput;
+ use core_test_support::context_snapshot;
+@@ -256,12 +257,14 @@ async fn board_is_shared_with_children_and_queues_idle_notices(
+     in_memory: bool,
+ ) -> anyhow::Result<()> {
+     let server = responses::start_mock_server().await;
+-    let builder = test_codex().with_config(move |config| {
+-        configure(config);
+-        config.multi_agent_v2.disable_direct_message = true;
+-        config.multi_agent_v2.message_board_in_memory = in_memory;
+-        config.ephemeral = in_memory;
+-    });
++    let builder = test_codex()
++        .with_history_mode(ThreadHistoryMode::Paginated)
++        .with_config(move |config| {
++            configure(config);
++            config.multi_agent_v2.disable_direct_message = true;
++            config.multi_agent_v2.message_board_in_memory = in_memory;
++            config.ephemeral = in_memory;
++        });
+     let mut builder = builder.with_model_info_override("gpt-5.5", |model| {
+         model.multi_agent_version = Some(MultiAgentVersion::V3);
+     });
+diff --git a/codex-rs/core/tests/suite/scenarios_config_tools_tests.rs b/codex-rs/core/tests/suite/scenarios_config_tools_tests.rs
+index ac32a97d4d3dee9713cb8372614fdf4dafa8baec..85f8552d7ce34f22260394055e01d74c9da16d8f 100644
+--- a/codex-rs/core/tests/suite/scenarios_config_tools_tests.rs
++++ b/codex-rs/core/tests/suite/scenarios_config_tools_tests.rs
+@@ -9,6 +9,7 @@ use super::*;
+ use codex_protocol::approvals::ElicitationAction;
+ use codex_protocol::approvals::ElicitationRequest;
+ use codex_protocol::approvals::ElicitationRequestEvent;
++use codex_protocol::protocol::ThreadHistoryMode;
+ use core_test_support::responses::sse_completed;
+ use core_test_support::wait_for_successful_turn;
+ use pretty_assertions::assert_eq;
+@@ -32,6 +33,7 @@ async fn settings_session_with_config(config: &str) -> Result<(wiremock::MockSer
+     fs::write(home.path().join("config.toml"), config)?;
+     let test = test_codex()
+         .with_home(home)
++        .with_history_mode(ThreadHistoryMode::Paginated)
+         .with_model("gpt-6-astra")
+         .with_extensions(skills_extensions())
+         .with_config(configure_scenario_catalog)
+diff --git a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
+index ad82f2817ec2d490fcd7d2b43b41180c33c9d53e..0e592df8f2669dc31eb6795e4909707e3a05ef07 100644
+--- a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
++++ b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
+@@ -6,8 +6,8 @@ Scenario: One approval changes both settings for this turn and later turns in th
+
+ ## Window 1
+ -- request 1 (turn) --
+-00:additional_tools/developer (3; hash=70b97075c82326c5):
+-        - namespace/functions; hash=261d473e36580e83
++00:additional_tools/developer (3; hash=d8788c41ada14e8d):
++        - namespace/functions; hash=8cf1fac772c0b4eb
+           - custom/exec
+           - function/wait
+           - function/request_user_input_async

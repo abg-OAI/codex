@@ -1,0 +1,82 @@
+diff --git a/codex-rs/core/src/saffron/subagent_completion_tool.rs b/codex-rs/core/src/saffron/subagent_completion_tool.rs
+index fa97afaab7d59e6099279b4a843c4bea37c0f9e1..405d5e3efac8eb4355184c9df0b333a33e906147 100644
+--- a/codex-rs/core/src/saffron/subagent_completion_tool.rs
++++ b/codex-rs/core/src/saffron/subagent_completion_tool.rs
+@@ -77,7 +77,7 @@ impl ToolExecutor<ToolInvocation> for Handler {
+     fn spec(&self) -> ToolSpec {
+         ToolSpec::Namespace(ResponsesApiNamespace {
+             name: NAMESPACE.to_string(),
+-            description: "Saffron extensions for coordinating long-running work.".to_string(),
++            description: crate::saffron::NAMESPACE_DESCRIPTION.into(),
+             tools: vec![ResponsesApiNamespaceTool::Function(ResponsesApiTool {
+                 name: TOOL_NAME.to_string(),
+                 description: "Choose whether your successful terminal result should start a new turn for an idle parent. The result is delivered in either mode. Use wake_parent when the result enables or requires useful action now, changes the parent's next step, unblocks dependent work, needs evaluation, or is time-sensitive. Use defer_to_parent when immediate parent attention adds little value, including unchanged monitoring results, routine status, low-urgency findings, or information that can be consumed alongside other work. Failures and abnormal termination wake the parent automatically. If this tool is not called, completion defaults to wake_parent. Ask whether starting the parent now would improve what happens next."
+diff --git a/codex-rs/core/tests/suite/scenarios_agent_message_board.rs b/codex-rs/core/tests/suite/scenarios_agent_message_board.rs
+index 874dd8135a178d2da84841646f8fd2bfac2a338f..8db16552a0b704b997c1832ab3e1cc90907b45b3 100644
+--- a/codex-rs/core/tests/suite/scenarios_agent_message_board.rs
++++ b/codex-rs/core/tests/suite/scenarios_agent_message_board.rs
+@@ -280,15 +280,36 @@ async fn board_is_shared_with_children_and_queues_idle_notices(
+     .await;
+     root.submit_turn("Create the design channel and subscribe.")
+         .await?;
++    let defer_result = |call_id| {
++        ev_function_call_with_namespace(
++            call_id,
++            "saffron",
++            "set_completion_delivery",
++            r#"{"delivery":"defer_to_parent"}"#,
++        )
++    };
++    responses::mount_sse_once(
++        &server,
++        tool(
++            "spawn-worker",
++            "spawn_agent",
++            json!({"task_name":"worker","message":"Say ready.","fork_turns":"none"}),
++        ),
++    )
++    .await;
++    responses::mount_sse_once_match(
++        &server,
++        wiremock::matchers::header("thread-id", root.session_configured.thread_id.to_string()),
++        done(),
++    )
++    .await;
+     responses::mount_sse_sequence(
+         &server,
+         vec![
+-            tool(
+-                "spawn-worker",
+-                "spawn_agent",
+-                json!({"task_name":"worker","message":"Say ready.","fork_turns":"none"}),
+-            ),
+-            done(),
++            sse(vec![
++                defer_result("defer-ready"),
++                ev_completed("defer-ready-response"),
++            ]),
+             done(),
+         ],
+     )
+@@ -314,11 +335,16 @@ async fn board_is_shared_with_children_and_queues_idle_notices(
+                 call("stop_agent", r#"{"target":"/root/worker"}"#),
+                 ev_completed("report-and-stop"),
+             ]),
+-            tool(
+-                "worker-post",
+-                "post",
+-                json!({"channel_name":"design","text":"Worker's durable decision."}),
+-            ),
++            sse(vec![
++                ev_function_call_with_namespace(
++                    "worker-post",
++                    "collaboration",
++                    "post",
++                    r#"{"channel_name":"design","text":"Worker's durable decision."}"#,
++                ),
++                defer_result("defer-post"),
++                ev_completed("worker-post"),
++            ]),
+             done(),
+         ],
+     )

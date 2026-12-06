@@ -224,7 +224,7 @@ index 0f2f07f89f072aa4cd9e2a8cf1b0bed35a34e291..fb2512520318875ba500e6bcb7d2506d
      }
 
 diff --git a/codex-rs/ext/goal/src/lib.rs b/codex-rs/ext/goal/src/lib.rs
-index ccd091affce4646394f7c6e41f84b2153feb6654..8aa4a6aa69bb05a44e661f2e5ef5927d143b19a3 100644
+index a7f96edd98400db4503b981b8378c3c29ae3cbf5..4bb3405397d8ef17f04617c12696f96caf3fd8bf 100644
 --- a/codex-rs/ext/goal/src/lib.rs
 +++ b/codex-rs/ext/goal/src/lib.rs
 @@ -6,6 +6,7 @@ mod api;
@@ -233,8 +233,8 @@ index ccd091affce4646394f7c6e41f84b2153feb6654..8aa4a6aa69bb05a44e661f2e5ef5927d
  mod metrics;
 +mod resume;
  mod runtime;
- mod spec;
  mod steering;
+ mod tool;
 diff --git a/codex-rs/state/src/runtime/goals.rs b/codex-rs/state/src/runtime/goals.rs
 index 8badb21de92809555bcdfc12437545179b4681e9..94dab913b0eaef8cf2eb119081674042fb8e9583 100644
 --- a/codex-rs/state/src/runtime/goals.rs
