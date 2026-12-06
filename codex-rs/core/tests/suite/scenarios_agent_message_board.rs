@@ -7,6 +7,7 @@ use codex_message_board::PostMetadata;
 use codex_protocol::items::TurnItem;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::MultiAgentVersion;
+use codex_protocol::protocol::ThreadHistoryMode;
 use codex_protocol::protocol::ThreadSettingsOverrides;
 use codex_protocol::user_input::UserInput;
 use core_test_support::context_snapshot;
@@ -256,12 +257,14 @@ async fn board_is_shared_with_children_and_queues_idle_notices(
     in_memory: bool,
 ) -> anyhow::Result<()> {
     let server = responses::start_mock_server().await;
-    let builder = test_codex().with_config(move |config| {
-        configure(config);
-        config.multi_agent_v2.disable_direct_message = true;
-        config.multi_agent_v2.message_board_in_memory = in_memory;
-        config.ephemeral = in_memory;
-    });
+    let builder = test_codex()
+        .with_history_mode(ThreadHistoryMode::Paginated)
+        .with_config(move |config| {
+            configure(config);
+            config.multi_agent_v2.disable_direct_message = true;
+            config.multi_agent_v2.message_board_in_memory = in_memory;
+            config.ephemeral = in_memory;
+        });
     let mut builder = builder.with_model_info_override("gpt-5.5", |model| {
         model.multi_agent_version = Some(MultiAgentVersion::V3);
     });
