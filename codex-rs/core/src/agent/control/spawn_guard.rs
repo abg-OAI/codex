@@ -3,6 +3,7 @@
 
 use super::AgentTreeMembership;
 use super::residency::V2ResidencySlot;
+use crate::agent::registry::AgentRegistry;
 use crate::thread_manager::ThreadManagerState;
 use crate::thread_manager::thread_store_error_kind;
 use codex_agent_graph_store::AgentGraphStoreError;
@@ -23,6 +24,7 @@ pub(in crate::agent) enum SpawnOwner {
 pub(in crate::agent) struct PendingSpawn {
     state: Arc<ThreadManagerState>,
     pending: Option<(ThreadId, AgentTreeMembership, SpawnOwner)>,
+    agent_registry: Option<Arc<AgentRegistry>>,
     edge_write: Option<JoinHandle<CodexResult<bool>>>,
     close_spawn_edge: bool,
 }
@@ -37,9 +39,15 @@ impl PendingSpawn {
         Self {
             state,
             pending: Some((child, membership, owner)),
+            agent_registry: None,
             edge_write: None,
             close_spawn_edge: false,
         }
+    }
+
+    /// Roll back an agent registration if the pending spawn does not commit.
+    pub(super) fn track_agent_registration(&mut self, registry: Arc<AgentRegistry>) {
+        self.agent_registry = Some(registry);
     }
 
     pub(super) fn set_edge_write(&mut self, edge_write: JoinHandle<CodexResult<bool>>) {
@@ -66,6 +74,7 @@ impl PendingSpawn {
         if let SpawnOwner::Local(Some(slot)) = owner {
             slot.commit();
         }
+        self.agent_registry = None;
         membership
     }
 }
@@ -75,6 +84,9 @@ impl Drop for PendingSpawn {
         let Some((child, membership, owner)) = self.pending.take() else {
             return;
         };
+        if let Some(registry) = self.agent_registry.take() {
+            registry.release_spawned_thread(child);
+        }
         let state = Arc::clone(&self.state);
         let teardown = membership.into_teardown_guard("child_spawn_cleanup", Some(child));
         let edge_write = self.edge_write.take();
