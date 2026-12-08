@@ -520,12 +520,12 @@ index acec4fcbdcd6c002086c06f8f35d12d7e9ccc638..0c689dd8d4e85383043be30b46763309
      Ok(StoredThreadItem {
          turn_id: row.try_get("turn_id")?,
 diff --git a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
-index a84ab09afc32a465e7c3570811f7c55da1177365..92ba61ea6ca12398cc01342f9e670223c9fdc239 100644
+index 7433ee5ed88ab38bada9f9e52d9c8141d3e44a3a..3340deca59af0a79c6e542f6aff4ac00f0b7db3e 100644
 --- a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
-@@ -109,6 +109,7 @@ pub(super) async fn page_turn_rows(
-             r#"SELECT
+@@ -110,6 +110,7 @@ pub(super) async fn page_turn_rows(
      turn_id,
+     client_turn_id,
      root_turn_id,
 +    rollout_end_ordinal,
      rollout_ordinal,

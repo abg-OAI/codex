@@ -194,10 +194,10 @@ index d4b631aea618a83d1804c1fc18e7813a33bb8caf..4f856ee599b2eb99a90d3f48718428ff
                  "fs/getMetadata" if behavior == ExecutorBehavior::StallAfterParentInstructions => {
                      let path = request["params"]["path"].as_str().unwrap();
 diff --git a/codex-rs/core/src/session/session.rs b/codex-rs/core/src/session/session.rs
-index 2330c016525f190110c92fc6616386a11fb4efb9..3a9408802a4f622f363298295c0d445c79168e22 100644
+index 55b87d83a2d9ebab110ef2780e776bc58b26dab1..96882245b98c4ad13630d4870d73bf6b7c065f54 100644
 --- a/codex-rs/core/src/session/session.rs
 +++ b/codex-rs/core/src/session/session.rs
-@@ -1101,12 +1101,21 @@ impl Session {
+@@ -1198,12 +1198,20 @@ impl Session {
          let prevent_root_enrollment = thread_extension_init
              .remove::<crate::agent::helper_daybreak::PreventRootEnrollment>()
              .is_some();
@@ -206,10 +206,9 @@ index 2330c016525f190110c92fc6616386a11fb4efb9..3a9408802a4f622f363298295c0d445c
 +            thread_id.to_string(),
 +            thread_extension_init,
 +        );
-+        let executor_discovery = config
-+            .features
-+            .enabled(Feature::ExecutorCapabilityDiscoveryV2)
-+            .then(|| thread_extension_data.get_or_init(super::ExecutorDiscovery::default));
++        let executor_discovery = (!skip_executor_capability_discovery
++            && config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2))
++        .then(|| thread_extension_data.get_or_init(super::ExecutorDiscovery::default));
          // Keep executor discovery out of the embedded startup/resume future.
          let admitted = Box::pin(crate::saffron::executor_startup::prepare(
              &config,
@@ -220,7 +219,7 @@ index 2330c016525f190110c92fc6616386a11fb4efb9..3a9408802a4f622f363298295c0d445c
              crate::saffron::executor_startup::StartupEnvironments {
                  manager: Arc::clone(&environment_manager),
                  shell: session_configuration
-@@ -1120,16 +1129,12 @@ impl Session {
+@@ -1217,16 +1225,12 @@ impl Session {
                  selections: environment_selections.to_vec(),
                  inherited: inherited_environments.unwrap_or_default(),
                  project_instructions_pinned: instructions.project_snapshot.is_some(),
@@ -238,14 +237,13 @@ index 2330c016525f190110c92fc6616386a11fb4efb9..3a9408802a4f622f363298295c0d445c
          crate::agent::turn_metrics::register_thread(
              &thread_extension_data,
              &session_source,
-@@ -1610,9 +1615,7 @@ impl Session {
-                     shell_snapshot,
-                     inherited_environments.clone(),
-                     config.features.enabled(Feature::DeferredExecutor),
--                    config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2).then(|| {
--                        thread_extension_data.get_or_init(super::ExecutorDiscovery::default)
--                    }),
-+                    executor_discovery,
-                 )
-                 .with_unavailable_selections(environment_selections),
-             );
+@@ -1739,9 +1743,6 @@ impl Session {
+                 ShellSnapshot::disabled()
+             };
+             let inherited_environments = inherited_environments.unwrap_or_default();
+-            let executor_discovery = (!skip_executor_capability_discovery
+-                && config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2))
+-            .then(|| thread_extension_data.get_or_init(super::ExecutorDiscovery::default));
+             let turn_environments = Arc::new(
+                 ThreadEnvironments::new(
+                     environment_manager,

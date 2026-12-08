@@ -16,18 +16,18 @@ index b936e76eb9950a9a44281e1a9833f16500221b58..5a208c006d1cb3daab9d9ddf65424aec
      }
 
 diff --git a/codex-rs/core/src/session/mod.rs b/codex-rs/core/src/session/mod.rs
-index 525541e10961c9d587601d92f51532feaf755b6b..a24758ebeeaa7c9379d60683336be8e3cf185485 100644
+index 53269e9b4f575ac5268178949af41ed25f6ab2b7..7338055d285e08a4340eca61cc77f4be6ac95cf7 100644
 --- a/codex-rs/core/src/session/mod.rs
 +++ b/codex-rs/core/src/session/mod.rs
-@@ -282,6 +282,7 @@ mod persistence_repair;
- mod plugin_selection;
+@@ -294,6 +294,7 @@ mod plugin_selection;
+ pub(crate) mod prompts;
  mod realtime_handoff;
  mod realtime_history;
 +mod restart_checkpoint;
  mod retained_context;
  mod review;
  mod rollout_budget;
-@@ -1917,6 +1918,18 @@ impl Session {
+@@ -2030,6 +2031,18 @@ impl Session {
                  self.state.lock().await.latest_token_usage_record =
                      Self::last_token_usage_record_from_rollout(&rollout_items);
  
@@ -46,7 +46,7 @@ index 525541e10961c9d587601d92f51532feaf755b6b..a24758ebeeaa7c9379d60683336be8e3
                  let thread_settings_applied =
                      RolloutItem::EventMsg(thread_settings::applied_event(self).await);
                  match &self.fork_persistence {
-@@ -1943,7 +1956,13 @@ impl Session {
+@@ -2060,7 +2073,13 @@ impl Session {
                          rollout_items.push(thread_settings_applied);
                      }
                  }
@@ -95,11 +95,11 @@ index 7b538850cd50340298c8196975a503afd577eadd..028a5115f5cb94ec2ecf6c4bcfcd72ec
              codex_protocol::protocol::ThreadSettingsAppliedEvent {
                  thread_id: Some(self.thread_id),
 diff --git a/codex-rs/core/src/thread_manager_tests.rs b/codex-rs/core/src/thread_manager_tests.rs
-index 139eaa3e0d78c312593b65c24e3b66b70c0c591a..c6d952cbb079f887cd90d32207b18647e8e16ec3 100644
+index 020fc32f57e33c445a36dff8d0b2386bfd240d16..badd9026ae53ec190b34ff5225f56863cf525aeb 100644
 --- a/codex-rs/core/src/thread_manager_tests.rs
 +++ b/codex-rs/core/src/thread_manager_tests.rs
-@@ -191,6 +191,205 @@ async fn startup_fixture() -> (tempfile::TempDir, Config, ThreadManager) {
-     (home, config, manager)
+@@ -292,6 +292,205 @@ async fn executor_only_masking_skips_local_shell_snapshots_across_profile_change
+     Ok(())
  }
  
 +#[tokio::test]

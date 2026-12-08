@@ -1,0 +1,30 @@
+diff --git a/codex-rs/core/src/session/restart_checkpoint.rs b/codex-rs/core/src/session/restart_checkpoint.rs
+index 25dcb7fc3ed6fab21e5132c43088f718e0db6540..bdf5f2e740a5f9e8e45f40d89b365ae00ca46b51 100644
+--- a/codex-rs/core/src/session/restart_checkpoint.rs
++++ b/codex-rs/core/src/session/restart_checkpoint.rs
+@@ -306,6 +306,8 @@ mod tests {
+             state.session_configuration.history_mode = ThreadHistoryMode::Paginated;
+             state.set_reference_context_item(Some(context.clone()));
+             state.last_started_turn_id = Some("saved-turn".into());
++            Arc::make_mut(&mut state.session_configuration.original_config_do_not_use)
++                .spawn_environment_ids = Some(Vec::new());
+             let tokens: TokenUsageInfo = serde_json::from_value(serde_json::json!({
+                 "total_token_usage":{"input_tokens":17,"cached_input_tokens":3,"output_tokens":2,"reasoning_output_tokens":1,"total_tokens":19},
+                 "last_token_usage":{"input_tokens":17,"cached_input_tokens":3,"output_tokens":2,"reasoning_output_tokens":1,"total_tokens":19},
+@@ -349,6 +351,16 @@ mod tests {
+         };
+         let resume = compacted.resume_metadata.as_ref().unwrap();
+         assert_eq!(resume.observation_clock_floor_ms, Some(12345));
++        let checkpoint_only = InitialHistory::Resumed(codex_history::ResumedHistory {
++            conversation_id: session.thread_id(),
++            history: Arc::new(vec![persisted[0].clone()]),
++            history_revision: None,
++            rollout_path: None,
++        });
++        assert_eq!(
++            checkpoint_only.resumed_spawn_environment_ids(),
++            Some([].as_slice())
++        );
+         assert!(resume.dynamic_tools.as_ref().unwrap().tools.is_empty());
+         assert!(matches!(
+             persisted.last(),
