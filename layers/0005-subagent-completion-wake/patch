@@ -1680,7 +1680,7 @@ index 8205465932ea3f0d38a71b9018b09ce5340abdcf..ec3c315174b238a1ba80ab031197cea8
                      review(&sess, &config, sub.id.clone(), review_request).await;
                      false
 diff --git a/codex-rs/core/src/session/input_queue.rs b/codex-rs/core/src/session/input_queue.rs
-index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f8417fff86de 100644
+index 378a8772768687e0de6211835b247cb4a01ee141..9a37e06b756513078a22ed52526a778e1628d99a 100644
 --- a/codex-rs/core/src/session/input_queue.rs
 +++ b/codex-rs/core/src/session/input_queue.rs
 @@ -1,5 +1,6 @@
@@ -1690,7 +1690,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
  use crate::state::ActiveTurn;
  use crate::state::MailboxDeliveryPhase;
  use crate::state::TurnState;
-@@ -171,15 +172,21 @@ pub(crate) struct PendingMailboxCommunication {
+@@ -174,15 +175,21 @@ pub(crate) struct PendingMailboxCommunication {
      pub(crate) communication: crate::PendingAgentMessage,
      start_options: TurnStartOptions,
      injected_after: Vec<ResponseItemEnvelope>,
@@ -1713,7 +1713,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
              _diagnostics_guard: PENDING_MAILBOX_MESSAGES.track(),
          }
      }
-@@ -221,7 +228,11 @@ impl InputQueue {
+@@ -224,7 +231,11 @@ impl InputQueue {
                      .take_mailbox(*thread_id)
                      .into_iter()
                      .map(|communication| {
@@ -1726,7 +1726,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
                      }),
              );
          }
-@@ -254,6 +265,32 @@ impl InputQueue {
+@@ -257,6 +268,32 @@ impl InputQueue {
          &self,
          communication: crate::PendingAgentMessage,
          start_options: TurnStartOptions,
@@ -1759,7 +1759,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
      ) {
          let mut pending = self.mailbox_pending_mails.lock().await;
          // Mail retained while unloaded precedes new submissions to the loaded session.
-@@ -261,6 +298,7 @@ impl InputQueue {
+@@ -264,6 +301,7 @@ impl InputQueue {
          pending.push_back(PendingMailboxCommunication::new(
              communication,
              start_options,
@@ -1767,7 +1767,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
          ));
          self.activity_tx.send_replace(InputQueueActivity::Mailbox);
      }
-@@ -327,6 +365,14 @@ impl InputQueue {
+@@ -330,6 +368,14 @@ impl InputQueue {
                  }))
      }
  
@@ -1782,7 +1782,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
      pub(crate) async fn has_trigger_turn_mailbox_items(&self) -> bool {
          self.has_mailbox_items_matching(|mail| mail.trigger_turn)
              .await
-@@ -349,6 +395,31 @@ impl InputQueue {
+@@ -352,6 +398,31 @@ impl InputQueue {
          pending.drain(..).collect()
      }
  
@@ -1814,7 +1814,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
      pub(crate) async fn pending_wake_options(&self) -> Option<TurnStartOptions> {
          let mut mails = self.mailbox_pending_mails.lock().await;
          self.read_mailbox(&mut mails);
-@@ -390,11 +461,35 @@ impl InputQueue {
+@@ -393,11 +464,35 @@ impl InputQueue {
      }
  
      pub(crate) async fn drain_mailbox_input_items(&self) -> (Vec<TurnInput>, TurnStartOptions) {
@@ -1853,15 +1853,15 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
              .flat_map(|mail| {
                  std::iter::once(TurnInput::InterAgentCommunication(mail.communication))
                      .chain(mail.injected_after.into_iter().map(TurnInput::ResponseItem))
-@@ -447,6 +542,7 @@ impl InputQueue {
-         let pending_input = {
+@@ -451,6 +546,7 @@ impl InputQueue {
              let mut turn_state = active_turn.turn_state.lock().await;
+             active_turn.prompts.clear();
              turn_state.clear_pending_waiters();
 +            turn_state.mailbox_ancestor_retention_guards.clear();
              std::mem::take(&mut turn_state.pending_input)
          };
          // A terminal result still in the queue has no writer yet. Keep it available
-@@ -467,6 +563,7 @@ impl InputQueue {
+@@ -469,6 +565,7 @@ impl InputQueue {
                  pending.push_front(PendingMailboxCommunication::new(
                      communication,
                      TurnStartOptions::default(),
@@ -1869,7 +1869,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
                  ));
              }
          }
-@@ -564,7 +661,7 @@ impl InputQueue {
+@@ -566,7 +663,7 @@ impl InputQueue {
          &self,
          active_turn: &Mutex<Option<ActiveTurn>>,
      ) -> (Vec<InputQueueEntry>, TurnStartOptions) {
@@ -1878,7 +1878,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
              let mut active = active_turn.lock().await;
              match active.as_mut() {
                  Some(active_turn) => {
-@@ -576,15 +673,25 @@ impl InputQueue {
+@@ -578,15 +675,25 @@ impl InputQueue {
                      } else {
                          Vec::new()
                      };
@@ -1907,7 +1907,7 @@ index bf7d16ff9d60a41aea4913cc333b0f8798a1900d..15caed18ca0014c38f658fe45620f841
          let mut pending_input = pending_input;
          pending_input.extend(mailbox_items.into_iter().map(InputQueueEntry::from));
          (pending_input, start_options)
-@@ -910,6 +1017,98 @@ mod tests {
+@@ -912,6 +1019,98 @@ mod tests {
          assert!(!input_queue.has_pending_mailbox_items().await);
      }
  
@@ -2067,17 +2067,17 @@ index ad871395687a5a0d577ff978ceb5e8ce06b3c75b..f33041fa60c794385e49dc3e40152cbc
      .await;
      Ok(TurnInputSubmission::Accepted)
 diff --git a/codex-rs/core/src/state/turn.rs b/codex-rs/core/src/state/turn.rs
-index 7bc06b2a213cc77a9eb23b3dc044b4954c2e9b30..400033c959647207f8f01a2469c73453ad33c037 100644
+index 8933a32175f6a8cb34099b18351b42e1f21bfaf0..e80ae269898b5cf585af420da210e71363163689 100644
 --- a/codex-rs/core/src/state/turn.rs
 +++ b/codex-rs/core/src/state/turn.rs
-@@ -21,6 +21,7 @@ use tokio::sync::oneshot;
+@@ -19,6 +19,7 @@ use tokio::sync::oneshot;
  
  use super::TurnTokenUsage;
  use crate::agent::types::AgentExecutionGuard;
 +use crate::saffron::subagent_completion::AncestorTurnRetentionGuard;
  use crate::elicitation::PauseGuard;
- use crate::session::PendingUserInput;
  use crate::session::SamplingInterrupt;
+ use crate::session::TurnInputQueue;
 @@ -112,11 +113,12 @@ pub(crate) struct RunningTask {
      pub(crate) mcp_elicitation_cancellation: CancellationToken,
      pub(crate) handle: AbortOnDropHandle<()>,
@@ -2092,7 +2092,7 @@ index 7bc06b2a213cc77a9eb23b3dc044b4954c2e9b30..400033c959647207f8f01a2469c73453
      pub(crate) _diagnostics_guard: GaugeGuard,
      // Timer recorded when the task drops to capture the full turn duration.
      pub(crate) _timer: Option<codex_otel::Timer>,
-@@ -131,6 +133,9 @@ pub(crate) struct TurnState {
+@@ -129,6 +131,9 @@ pub(crate) struct TurnState {
      pending_elicitations: HashMap<(String, RequestId), oneshot::Sender<ElicitationResponse>>,
      pending_dynamic_tools: HashMap<String, oneshot::Sender<DynamicToolCallResult>>,
      pub(crate) pending_input: TurnInputQueue,

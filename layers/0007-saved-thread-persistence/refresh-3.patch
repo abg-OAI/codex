@@ -1,0 +1,23 @@
+diff --git a/codex-rs/core/src/session/persistence_repair.rs b/codex-rs/core/src/session/persistence_repair.rs
+index 37e7908b1cb56a2ed107ac30204380faa83b0bdf..8cd29e931cbff2cfb4904e5756c70cf5689d201f 100644
+--- a/codex-rs/core/src/session/persistence_repair.rs
++++ b/codex-rs/core/src/session/persistence_repair.rs
+@@ -334,17 +334,8 @@ impl Session {
+             compaction_response_id: None,
+             latest_token_usage_record: state.latest_token_usage_record.clone(),
+             resume_metadata: Some(CompactionResumeMetadata {
+-                next_item_ordinal: None,
+-                rejected_audio_file_ids: history.rejected_audio_file_ids(),
+-                dynamic_tools: Some(Box::new(DynamicToolsSnapshot {
+-                    thread_id: self.thread_id(),
+-                    tools: state.persisted_dynamic_tools.to_vec(),
+-                })),
+                 observation_clock_floor_ms,
+-                multi_agent_version: self.multi_agent_version(),
+-                last_started_turn_id: state.last_started_turn_id.clone(),
+-                turn_attribution: state.turn_attribution.clone(),
+-                previous_turn_settings: state.previous_turn_settings(),
++                ..self.compaction_resume_metadata(state)
+             }),
+         };
+         let mut items = vec![RolloutItem::Compacted(Box::new(compacted))];

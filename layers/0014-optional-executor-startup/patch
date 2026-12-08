@@ -931,10 +931,10 @@ index c096d3ae13b04bae0e5a9281889b258888f5dd12..91fa1ce377eb4fab73b0d66c8ea4667f
              environment.has_same_workspace(selection)
                  && (!inherited || matches!(environment.config, EnvironmentConfigState::Pending))
 diff --git a/codex-rs/core/src/session/session.rs b/codex-rs/core/src/session/session.rs
-index 95e547e2c6e788eda47b57b0d2b1e226d3be56d9..2330c016525f190110c92fc6616386a11fb4efb9 100644
+index 1b31dbd730e627874d9b3ad6ae474507d951d37e..55b87d83a2d9ebab110ef2780e776bc58b26dab1 100644
 --- a/codex-rs/core/src/session/session.rs
 +++ b/codex-rs/core/src/session/session.rs
-@@ -449,6 +449,10 @@ impl SessionConfiguration {
+@@ -477,6 +477,10 @@ impl SessionConfiguration {
          if let Some(environments) = &updates.environments {
              next_configuration.legacy_fallback_cwd = environments.legacy_fallback_cwd.clone();
              next_configuration.environments = environments.environments.clone();
@@ -945,7 +945,7 @@ index 95e547e2c6e788eda47b57b0d2b1e226d3be56d9..2330c016525f190110c92fc6616386a1
          }
          let cwd_changed = next_configuration.legacy_fallback_cwd != current_cwd;
          if let Some(runtime_workspace_roots) = &updates.runtime_workspace_roots {
-@@ -1097,6 +1101,30 @@ impl Session {
+@@ -1194,6 +1198,30 @@ impl Session {
          let prevent_root_enrollment = thread_extension_init
              .remove::<crate::agent::helper_daybreak::PreventRootEnrollment>()
              .is_some();
@@ -976,10 +976,10 @@ index 95e547e2c6e788eda47b57b0d2b1e226d3be56d9..2330c016525f190110c92fc6616386a1
          let mcp_thread_init = thread_extension_init.clone();
          let thread_extension_data = codex_extension_api::ExtensionData::new_with_init(
              thread_id.to_string(),
-@@ -1571,27 +1599,32 @@ impl Session {
-                 ShellSnapshot::disabled()
-             };
-             let inherited_environments = inherited_environments.unwrap_or_default();
+@@ -1714,25 +1742,30 @@ impl Session {
+             let executor_discovery = (!skip_executor_capability_discovery
+                 && config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2))
+             .then(|| thread_extension_data.get_or_init(super::ExecutorDiscovery::default));
 -            let turn_environments = Arc::new(ThreadEnvironments::new(
 -                environment_manager,
 -                default_shell.clone(),
@@ -990,9 +990,7 @@ index 95e547e2c6e788eda47b57b0d2b1e226d3be56d9..2330c016525f190110c92fc6616386a1
 -                shell_snapshot,
 -                inherited_environments.clone(),
 -                config.features.enabled(Feature::DeferredExecutor),
--                config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2).then(|| {
--                    thread_extension_data.get_or_init(super::ExecutorDiscovery::default)
--                }),
+-                executor_discovery,
 -            ));
 +            let turn_environments = Arc::new(
 +                ThreadEnvironments::new(
@@ -1005,9 +1003,7 @@ index 95e547e2c6e788eda47b57b0d2b1e226d3be56d9..2330c016525f190110c92fc6616386a1
 +                    shell_snapshot,
 +                    inherited_environments.clone(),
 +                    config.features.enabled(Feature::DeferredExecutor),
-+                    config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2).then(|| {
-+                        thread_extension_data.get_or_init(super::ExecutorDiscovery::default)
-+                    }),
++                    executor_discovery,
 +                )
 +                .with_unavailable_selections(environment_selections),
 +            );
@@ -1024,7 +1020,7 @@ index 95e547e2c6e788eda47b57b0d2b1e226d3be56d9..2330c016525f190110c92fc6616386a1
              // Keep discovery's future out of the large embedded startup/resume frame.
              let plugin_skill_warmup = Box::pin(warm_plugins_and_skills_for_session_init(
                  Arc::clone(&config),
-@@ -1622,7 +1655,8 @@ impl Session {
+@@ -1763,7 +1796,8 @@ impl Session {
                  plugin_skill_warmup,
                  thread_name_lookup,
              );
