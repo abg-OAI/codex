@@ -1,5 +1,6 @@
 use crate::agent::api::AgentControl;
 use crate::agent_communication::PENDING_MAILBOX_MESSAGES;
+use crate::saffron::subagent_completion::AncestorTurnRetentionGuard;
 use crate::state::ActiveTurn;
 use crate::state::MailboxDeliveryPhase;
 use crate::state::TurnState;
@@ -174,15 +175,21 @@ pub(crate) struct PendingMailboxCommunication {
     pub(crate) communication: crate::PendingAgentMessage,
     start_options: TurnStartOptions,
     injected_after: Vec<ResponseItemEnvelope>,
+    ancestor_turn_retention_guard: Option<AncestorTurnRetentionGuard>,
     _diagnostics_guard: GaugeGuard,
 }
 
 impl PendingMailboxCommunication {
-    fn new(communication: crate::PendingAgentMessage, start_options: TurnStartOptions) -> Self {
+    fn new(
+        communication: crate::PendingAgentMessage,
+        start_options: TurnStartOptions,
+        ancestor_turn_retention_guard: Option<AncestorTurnRetentionGuard>,
+    ) -> Self {
         Self {
             communication,
             start_options,
             injected_after: Vec::new(),
+            ancestor_turn_retention_guard,
             _diagnostics_guard: PENDING_MAILBOX_MESSAGES.track(),
         }
     }
@@ -224,7 +231,11 @@ impl InputQueue {
                     .take_mailbox(*thread_id)
                     .into_iter()
                     .map(|communication| {
-                        PendingMailboxCommunication::new(communication, TurnStartOptions::default())
+                        PendingMailboxCommunication::new(
+                            communication,
+                            TurnStartOptions::default(),
+                            None,
+                        )
                     }),
             );
         }
@@ -258,12 +269,39 @@ impl InputQueue {
         communication: crate::PendingAgentMessage,
         start_options: TurnStartOptions,
     ) {
+        self.enqueue_mailbox_communication_inner(communication, start_options, None)
+            .await;
+    }
+
+    /// Keeps the recipient's ancestors resident until the queued mail is
+    /// transferred to a turn that owns the same retention responsibility.
+    pub(crate) async fn enqueue_mailbox_communication_with_ancestor_retention(
+        &self,
+        communication: crate::PendingAgentMessage,
+        start_options: TurnStartOptions,
+        ancestor_turn_retention_guard: AncestorTurnRetentionGuard,
+    ) {
+        self.enqueue_mailbox_communication_inner(
+            communication,
+            start_options,
+            Some(ancestor_turn_retention_guard),
+        )
+        .await;
+    }
+
+    async fn enqueue_mailbox_communication_inner(
+        &self,
+        communication: crate::PendingAgentMessage,
+        start_options: TurnStartOptions,
+        ancestor_turn_retention_guard: Option<AncestorTurnRetentionGuard>,
+    ) {
         let mut pending = self.mailbox_pending_mails.lock().await;
         // Mail retained while unloaded precedes new submissions to the loaded session.
         self.read_mailbox(&mut pending);
         pending.push_back(PendingMailboxCommunication::new(
             communication,
             start_options,
+            ancestor_turn_retention_guard,
         ));
         self.activity_tx.send_replace(InputQueueActivity::Mailbox);
     }
@@ -330,6 +368,14 @@ impl InputQueue {
                 }))
     }
 
+    /// Releases triggering work on shutdown while retaining queue-only mail for eviction.
+    pub(crate) async fn discard_triggering_mailbox_input(&self) {
+        self.mailbox_pending_mails
+            .lock()
+            .await
+            .retain(|mail| !mail.communication.trigger_turn);
+    }
+
     pub(crate) async fn has_trigger_turn_mailbox_items(&self) -> bool {
         self.has_mailbox_items_matching(|mail| mail.trigger_turn)
             .await
@@ -350,6 +396,31 @@ impl InputQueue {
         let mut pending = self.mailbox_pending_mails.lock().await;
         self.read_mailbox(&mut pending);
         pending.drain(..).collect()
+    }
+
+    /// Drains mail that should wait for a naturally started turn.
+    ///
+    /// Triggering mail, its ancestor lease, and corrections queued behind it stay
+    /// with the scheduler even when a natural turn takes intervening queue-only mail.
+    pub(crate) async fn drain_queue_only_mailbox_input_items(&self) -> Vec<TurnInput> {
+        let mut pending_mails = self.mailbox_pending_mails.lock().await;
+        self.read_mailbox(&mut pending_mails);
+        let mut queue_only = Vec::new();
+        let mut triggering = VecDeque::new();
+        while let Some(mut mail) = pending_mails.pop_front() {
+            if mail.communication.trigger_turn {
+                triggering.push_back(mail);
+            } else {
+                queue_only.push(TurnInput::InterAgentCommunication(mail.communication));
+                if let Some(followup) = triggering.back_mut() {
+                    followup.injected_after.append(&mut mail.injected_after);
+                } else {
+                    queue_only.extend(mail.injected_after.into_iter().map(TurnInput::ResponseItem));
+                }
+            }
+        }
+        *pending_mails = triggering;
+        queue_only
     }
 
     pub(crate) async fn pending_wake_options(&self) -> Option<TurnStartOptions> {
@@ -393,11 +464,35 @@ impl InputQueue {
     }
 
     pub(crate) async fn drain_mailbox_input_items(&self) -> (Vec<TurnInput>, TurnStartOptions) {
-        let mut pending_mails = self.mailbox_pending_mails.lock().await;
-        self.read_mailbox(&mut pending_mails);
+        self.drain_mailbox_input_items_inner(None).await
+    }
+
+    pub(crate) async fn drain_mailbox_input_items_for_turn_state(
+        &self,
+        turn_state: &Mutex<TurnState>,
+    ) -> (Vec<TurnInput>, TurnStartOptions) {
+        self.drain_mailbox_input_items_inner(Some(turn_state)).await
+    }
+
+    async fn drain_mailbox_input_items_inner(
+        &self,
+        turn_state: Option<&Mutex<TurnState>>,
+    ) -> (Vec<TurnInput>, TurnStartOptions) {
+        let mut pending_mails = VecDeque::from(self.drain_mailbox().await);
+        if let Some(turn_state) = turn_state {
+            turn_state
+                .lock()
+                .await
+                .mailbox_ancestor_retention_guards
+                .extend(
+                    pending_mails
+                        .iter_mut()
+                        .filter_map(|mail| mail.ancestor_turn_retention_guard.take()),
+                );
+        }
         let start_options = Self::trigger_turn_options(&pending_mails).unwrap_or_default();
         let items = pending_mails
-            .drain(..)
+            .into_iter()
             .flat_map(|mail| {
                 std::iter::once(TurnInput::InterAgentCommunication(mail.communication))
                     .chain(mail.injected_after.into_iter().map(TurnInput::ResponseItem))
@@ -451,6 +546,7 @@ impl InputQueue {
             let mut turn_state = active_turn.turn_state.lock().await;
             active_turn.prompts.clear();
             turn_state.clear_pending_waiters();
+            turn_state.mailbox_ancestor_retention_guards.clear();
             std::mem::take(&mut turn_state.pending_input)
         };
         // A terminal result still in the queue has no writer yet. Keep it available
@@ -469,6 +565,7 @@ impl InputQueue {
                 pending.push_front(PendingMailboxCommunication::new(
                     communication,
                     TurnStartOptions::default(),
+                    None,
                 ));
             }
         }
@@ -566,7 +663,7 @@ impl InputQueue {
         &self,
         active_turn: &Mutex<Option<ActiveTurn>>,
     ) -> (Vec<InputQueueEntry>, TurnStartOptions) {
-        let (pending_input, accepts_mailbox_delivery) = {
+        let (pending_input, accepts_mailbox_delivery, turn_state) = {
             let mut active = active_turn.lock().await;
             match active.as_mut() {
                 Some(active_turn) => {
@@ -578,15 +675,25 @@ impl InputQueue {
                     } else {
                         Vec::new()
                     };
-                    (pending_input, accepts_mailbox_delivery)
+                    (
+                        pending_input,
+                        accepts_mailbox_delivery,
+                        Some(Arc::clone(&active_turn.turn_state)),
+                    )
                 }
-                None => (Vec::new(), true),
+                None => (Vec::new(), true, None),
             }
         };
         if !accepts_mailbox_delivery {
             return (pending_input, TurnStartOptions::default());
         }
-        let (mailbox_items, start_options) = self.drain_mailbox_input_items().await;
+        let (mailbox_items, start_options) = match turn_state {
+            Some(turn_state) => {
+                self.drain_mailbox_input_items_for_turn_state(turn_state.as_ref())
+                    .await
+            }
+            None => self.drain_mailbox_input_items().await,
+        };
         let mut pending_input = pending_input;
         pending_input.extend(mailbox_items.into_iter().map(InputQueueEntry::from));
         (pending_input, start_options)
@@ -910,6 +1017,98 @@ mod tests {
             ]
         );
         assert!(!input_queue.has_pending_mailbox_items().await);
+    }
+
+    #[tokio::test]
+    async fn natural_turn_drains_only_queue_only_mail() {
+        let input_queue = InputQueue::new();
+        let queued = make_mail(
+            AgentPath::try_from("/root/worker").expect("agent path"),
+            AgentPath::root(),
+            "routine result",
+            /*trigger_turn*/ false,
+        );
+        let triggering = make_mail(
+            AgentPath::try_from("/root/urgent").expect("agent path"),
+            AgentPath::root(),
+            "urgent result",
+            /*trigger_turn*/ true,
+        );
+        input_queue
+            .enqueue_mailbox_communication(queued.clone().into(), Default::default())
+            .await;
+        input_queue
+            .enqueue_mailbox_communication(triggering.clone().into(), Default::default())
+            .await;
+
+        assert_eq!(
+            input_queue.drain_queue_only_mailbox_input_items().await,
+            vec![TurnInput::InterAgentCommunication(queued.into())]
+        );
+        assert_eq!(
+            input_queue.drain_mailbox_input_items().await.0,
+            vec![TurnInput::InterAgentCommunication(triggering.into())]
+        );
+    }
+
+    #[tokio::test]
+    async fn natural_turn_leaves_injected_correction_after_its_followup() {
+        let input_queue = InputQueue::new();
+        let worker = AgentPath::root().join("worker").expect("worker path");
+        let followup = make_mail(AgentPath::root(), worker.clone(), "check main", true);
+        let queued = make_mail(AgentPath::root(), worker.clone(), "status", false);
+        let correction = make_mail(AgentPath::root(), worker, "use release", false);
+        let correction = ResponseItemEnvelope::new(correction.to_model_input_item());
+        input_queue
+            .enqueue_mailbox_communication(followup.clone().into(), Default::default())
+            .await;
+        input_queue
+            .enqueue_mailbox_communication(queued.clone().into(), Default::default())
+            .await;
+        let mut injected = vec![correction.clone()];
+        assert!(input_queue.try_enqueue_after_followup(&mut injected).await);
+
+        assert_eq!(
+            input_queue.drain_queue_only_mailbox_input_items().await,
+            vec![TurnInput::InterAgentCommunication(queued.into())]
+        );
+        assert_eq!(
+            input_queue.drain_mailbox_input_items().await.0,
+            vec![
+                TurnInput::InterAgentCommunication(followup.into()),
+                TurnInput::ResponseItem(correction),
+            ]
+        );
+    }
+
+    /// Shutdown leaves queue-only mail available for transfer to the unloaded mailbox.
+    #[tokio::test]
+    async fn shutdown_preserves_queue_only_mail_for_eviction() {
+        let input_queue = InputQueue::new();
+        let queued = make_mail(
+            AgentPath::try_from("/root/worker").expect("agent path"),
+            AgentPath::root(),
+            "routine result",
+            /*trigger_turn*/ false,
+        );
+        let triggering = make_mail(
+            AgentPath::try_from("/root/urgent").expect("agent path"),
+            AgentPath::root(),
+            "urgent result",
+            /*trigger_turn*/ true,
+        );
+        input_queue
+            .enqueue_mailbox_communication(queued.clone().into(), Default::default())
+            .await;
+        input_queue
+            .enqueue_mailbox_communication(triggering.into(), Default::default())
+            .await;
+
+        input_queue.discard_triggering_mailbox_input().await;
+
+        let retained = input_queue.drain_mailbox().await;
+        assert_eq!(retained.len(), 1);
+        assert_eq!(retained[0].communication, queued.into());
     }
 
     #[tokio::test]
