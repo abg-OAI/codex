@@ -13,6 +13,7 @@ use crate::ThreadStoreError;
 use crate::ThreadStoreResult;
 
 mod page_segments;
+mod projected_items;
 mod read;
 mod realtime;
 mod realtime_stream;
@@ -432,6 +433,7 @@ SET
         )
     ),
     final_agent_item_id = COALESCE(
+        CASE WHEN status = 'inProgress' THEN final_agent_item_id END,
         (
             SELECT item_id
             FROM thread_items
@@ -519,6 +521,7 @@ ON CONFLICT(thread_id, turn_id, item_id) DO UPDATE SET
     completed_at_ms = COALESCE(thread_items.completed_at_ms, excluded.completed_at_ms),
     item_type = excluded.item_type,
     item_json = excluded.item_json
+WHERE excluded.updated_at_ordinal >= thread_items.updated_at_ordinal
             "#,
         )
         .bind(thread_id)
@@ -563,16 +566,22 @@ WHERE thread_id = ?
                 sqlx::query(
                     r#"
 UPDATE thread_turns
-SET final_agent_item_id = ?
-WHERE thread_id = ?
-  AND turn_id = ?
+SET final_agent_item_id = ?1
+WHERE thread_id = ?2
+  AND turn_id = ?3
   AND rollout_end_ordinal IS NULL
   AND status = 'inProgress'
+  AND (
+    final_agent_item_id IS NULL OR final_agent_item_id = ?1
+    OR EXISTS (SELECT 1 FROM thread_items WHERE thread_id = ?2 AND turn_id = ?3
+               AND item_id = thread_turns.final_agent_item_id AND rollout_ordinal <= ?4)
+  )
                     "#,
                 )
                 .bind(item_id.as_str())
                 .bind(thread_id)
                 .bind(change.turn_id.as_str())
+                .bind(rollout_ordinal)
                 .execute(&mut **transaction)
                 .await
                 .map_err(thread_history_error)?;
