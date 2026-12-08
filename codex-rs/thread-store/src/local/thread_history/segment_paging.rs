@@ -110,6 +110,7 @@ pub(super) async fn page_turn_rows(
     turn_id,
     client_turn_id,
     root_turn_id,
+    rollout_end_ordinal,
     rollout_ordinal,
     status,
     error_json,
