@@ -1,9 +1,9 @@
 diff --git a/codex-rs/app-server/src/request_processors/thread_processor.rs b/codex-rs/app-server/src/request_processors/thread_processor.rs
-index 02f6ebe62ced9cca0b219171a3952322904355c7..525d57f5b8d90f7db515033f89e9e45f1c1eb9eb 100644
+index 2234be06e23294463e206d3afc92c8c08545afe8..b1013c604f2c6c04e81d5048c91ce8e370a0eb74 100644
 --- a/codex-rs/app-server/src/request_processors/thread_processor.rs
 +++ b/codex-rs/app-server/src/request_processors/thread_processor.rs
-@@ -3637,9 +3637,11 @@ impl ThreadRequestProcessor {
-         for turn in page.turns {
+@@ -3726,9 +3726,11 @@ impl ThreadRequestProcessor {
+             .await;
              let mut turn = stored_turn_to_api_turn(turn, items_view)?;
              if matches!(items_view, TurnItemsView::Full) {
 -                turn.items = self
@@ -15,10 +15,10 @@ index 02f6ebe62ced9cca0b219171a3952322904355c7..525d57f5b8d90f7db515033f89e9e45f
 +                })
 +                .await?;
              }
-             turns.push(turn);
+             turns.push(ThreadTurnsListTurn { turn, metadata });
          }
-@@ -3664,20 +3666,20 @@ impl ThreadRequestProcessor {
-
+@@ -3754,20 +3756,20 @@ impl ThreadRequestProcessor {
+ 
      // Older clients still request `itemsView: "full"` from turn pages. Keep this
      // app-server-only hydration path until those clients use `thread/items/list`.
 -    async fn paginated_turn_full_items(
@@ -43,7 +43,7 @@ index 02f6ebe62ced9cca0b219171a3952322904355c7..525d57f5b8d90f7db515033f89e9e45f
                      include_archived: true,
                      position: cursor.clone().map(StoreListItemsPosition::Cursor),
                      page_size: THREAD_ITEMS_MAX_LIMIT,
-@@ -3689,14 +3691,14 @@ impl ThreadRequestProcessor {
+@@ -3779,14 +3781,14 @@ impl ThreadRequestProcessor {
                  .await
                  .map_err(paginated_history_list_error)?;
              for item in &page.items {
@@ -61,22 +61,23 @@ index 02f6ebe62ced9cca0b219171a3952322904355c7..525d57f5b8d90f7db515033f89e9e45f
                  )));
              }
              cursor = Some(next_cursor);
-@@ -3718,12 +3720,12 @@ impl ThreadRequestProcessor {
+@@ -3808,13 +3810,13 @@ impl ThreadRequestProcessor {
                      cursor.clone(),
                      Some(THREAD_TURNS_MAX_LIMIT as u32),
                      Some(SortDirection::Asc),
 -                    Some(TurnItemsView::Full),
 +                    Some(TurnItemsView::NotLoaded),
+                     /*experimental_api_enabled*/ false,
                  )
                  .await?;
-             turns.extend(page.data);
+             turns.extend(page.data.into_iter().map(|entry| entry.turn));
              let Some(next_cursor) = page.next_cursor else {
 -                return Ok(turns);
 +                break;
              };
              if cursor.as_ref() == Some(&next_cursor) {
                  return Err(internal_error(format!(
-@@ -3732,6 +3734,23 @@ impl ThreadRequestProcessor {
+@@ -3823,6 +3825,23 @@ impl ThreadRequestProcessor {
              }
              cursor = Some(next_cursor);
          }
@@ -98,7 +99,7 @@ index 02f6ebe62ced9cca0b219171a3952322904355c7..525d57f5b8d90f7db515033f89e9e45f
 +        }
 +        Ok(turns)
      }
-
+ 
      async fn paginated_resume_initial_turns_page(
 diff --git a/codex-rs/thread-store/src/local/thread_history/read_tests.rs b/codex-rs/thread-store/src/local/thread_history/read_tests.rs
 index b01646791fd422f3abd9fdb9c4853ea126a4091d..ae660c3690bbc5119a2e2ba73be1a6e678d6aa4f 100644
@@ -165,12 +166,12 @@ index b01646791fd422f3abd9fdb9c4853ea126a4091d..ae660c3690bbc5119a2e2ba73be1a6e6
  async fn newest_indexed_pages_do_not_read_unused_ancestors() {
      let (home, store, child_id) = store_with_mode(ThreadHistoryMode::Paginated).await;
 diff --git a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
-index 92ba61ea6ca12398cc01342f9e670223c9fdc239..82846639a366e2bf2e832edf696b0834fca75fc9 100644
+index 1a0163eb06b766ddc59600275c215a54301e6e46..0f5e1d8eaf4c86e057591f6b051bc2afb591c0ea 100644
 --- a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
-@@ -124,18 +124,36 @@ WHERE thread_id =
-         );
-         query.push_bind(segment.rollout_id().to_string());
+@@ -151,18 +151,36 @@ pub(super) async fn page_turn_rows(
+             query.push(" AND turn_id = ").push_bind(turn_id);
+         }
          push_segment_range(&mut query, segment, ordinal_column)?;
 -        for newer_segment in range.newer {
 +        if !range.newer.is_empty() {

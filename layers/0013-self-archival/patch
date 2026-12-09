@@ -243,14 +243,14 @@ index 4e20b01e6bf07b93f69f5ea8c8cc486781dc7645..cc1accf85e435669cd3c9a7da027abef
      }
 
 diff --git a/codex-rs/core/src/session/turn.rs b/codex-rs/core/src/session/turn.rs
-index 32fc11c5c8f3415e67911a69f34547d2cd56abda..9de6f0f83cab84186a6f5f62924c06567455c552 100644
+index 1cc29b478b8fa30f5505f3f753cc81b35ffe089e..ecf90978022fd5ef146ab949c09f7be0b2c829fb 100644
 --- a/codex-rs/core/src/session/turn.rs
 +++ b/codex-rs/core/src/session/turn.rs
-@@ -660,28 +660,52 @@ pub(crate) async fn run_turn(
+@@ -662,29 +662,62 @@ pub(crate) async fn run_turn(
                  .instrument(trace_span!("run_turn.prepare_sampling_request_input"))
                  .await;
  
--            run_sampling_request(
+-            let Some((output, notifications)) = run_sampling_request(
 -                Arc::clone(&sess),
 -                Arc::clone(&step_context),
 -                Arc::clone(&turn_context.extension_data),
@@ -260,7 +260,7 @@ index 32fc11c5c8f3415e67911a69f34547d2cd56abda..9de6f0f83cab84186a6f5f62924c0656
 -                &mut unfinished_plan_id,
 -                cancellation_token.child_token(),
 +            let execution = cancellation_token.child_token();
-+            crate::saffron::archive_self::terminal::run_sampling(
++            let sampling = crate::saffron::archive_self::terminal::run_sampling(
 +                &sess,
 +                &turn_context,
 +                execution.clone(),
@@ -275,29 +275,32 @@ index 32fc11c5c8f3415e67911a69f34547d2cd56abda..9de6f0f83cab84186a6f5f62924c0656
 +                    execution,
 +                ),
              )
-             .await
+-            .await?
+-            else {
+-                return Ok(None);
++            .await?;
++            let Some(sampling) = sampling else {
++                sess.check_rollout_budget()?;
++                return Ok(std::ops::ControlFlow::Break(()));
++            };
++            let Some((output, notifications)) = sampling else {
++                return Ok(std::ops::ControlFlow::Continue(None));
+             };
+             let has_final_answer =
+                 !output.mailbox_preempted && output.last_agent_message.final_answer.is_some();
+             let next = work.accept_response(has_final_answer)?;
+-            Ok(Some((output, notifications, next)))
++            Ok(std::ops::ControlFlow::Continue(Some((
++                output,
++                notifications,
++                next,
++            ))))
          }
          .await;
--        let sampling_request_result =
--            sampling_request_result.and_then(|(output, notifications)| {
--                let has_final_answer =
--                    !output.mailbox_preempted && output.last_agent_message.final_answer.is_some();
--                let next = work.accept_response(has_final_answer)?;
--                Ok((output, notifications, next))
--            });
-+        let sampling_request_result = sampling_request_result.and_then(|result| {
-+            let Some((output, notifications)) = result else {
-+                sess.check_rollout_budget()?;
-+                return Ok(None);
-+            };
-+            let has_final_answer =
-+                !output.mailbox_preempted && output.last_agent_message.final_answer.is_some();
-+            let next = work.accept_response(has_final_answer)?;
-+            Ok(Some((output, notifications, next)))
-+        });
          match sampling_request_result {
--            Ok((sampling_request_output, notify_messages, next)) => {
-+            Ok(None) => {
+-            Ok(None) => return Ok(None),
+-            Ok(Some((sampling_request_output, notify_messages, next))) => {
++            Ok(std::ops::ControlFlow::Break(())) => {
 +                if cancellation_token.is_cancelled() {
 +                    return Err(CodexErr::TurnAborted);
 +                }
@@ -312,7 +315,12 @@ index 32fc11c5c8f3415e67911a69f34547d2cd56abda..9de6f0f83cab84186a6f5f62924c0656
 +                )
 +                .await;
 +            }
-+            Ok(Some((sampling_request_output, notify_messages, next))) => {
++            Ok(std::ops::ControlFlow::Continue(None)) => return Ok(None),
++            Ok(std::ops::ControlFlow::Continue(Some((
++                sampling_request_output,
++                notify_messages,
++                next,
++            )))) => {
                  guardian_budget_compacted = false;
  
                  let SamplingRequestResult {
@@ -416,17 +424,17 @@ index aafe10b854264a71c4ea7e3a0280ff9f572f74a2..0861900f7f1c3ba8325cede8397b74fa
                  {
                      return Ok(Some(RegularTaskOutput {
 diff --git a/codex-rs/core/src/tools/parallel.rs b/codex-rs/core/src/tools/parallel.rs
-index d5f3fcdfdc3de0a82a7e7c3684fa7600fb1cf43e..8d283c1b93aedd7edf71a4ae5d0d9c1b9df64cad 100644
+index 3d1a6018196ee20d0fa008dbdab82a2aa78e6591..72bc7e93b22f1c917d3295700fcc5d74642315d3 100644
 --- a/codex-rs/core/src/tools/parallel.rs
 +++ b/codex-rs/core/src/tools/parallel.rs
-@@ -354,6 +354,7 @@ impl ToolCallRuntime {
+@@ -371,6 +371,7 @@ impl ToolCallRuntime {
                      record_result_ready(&turn.sub_id, &dispatch_tool_name, &dispatch_call_id);
                      return Err(ToolDispatchError::Aborted(ToolAbort::BeforeDispatch));
                  }
 +                crate::saffron::archive_self::terminal::admit_tool(&turn)?;
                  // Publish the completed path before releasing the admission lock,
                  // including when cancellation drops the handler future.
-                 let _admitted_timing = work_timing.map(|(gate, work)| {
+                 let admitted_timing = work_timing.map(|(gate, work)| {
 diff --git a/codex-rs/protocol/src/protocol.rs b/codex-rs/protocol/src/protocol.rs
 index b1d4371958b21a84c1bb2a3d1606194adc4e4086..43e72d93f2a54b13f395dca83590e05a10b59374 100644
 --- a/codex-rs/protocol/src/protocol.rs

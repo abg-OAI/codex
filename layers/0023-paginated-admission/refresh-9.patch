@@ -52,17 +52,17 @@ index ac32a97d4d3dee9713cb8372614fdf4dafa8baec..85f8552d7ce34f22260394055e01d74c
          .with_extensions(skills_extensions())
          .with_config(configure_scenario_catalog)
 diff --git a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
-index ad82f2817ec2d490fcd7d2b43b41180c33c9d53e..0e592df8f2669dc31eb6795e4909707e3a05ef07 100644
+index c6928a62aeb00e54512af7fde3502f0a3be84705..d467458d4a98390b8931473bbb127bf33e114b23 100644
 --- a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
 +++ b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
 @@ -6,8 +6,8 @@ Scenario: One approval changes both settings for this turn and later turns in th
-
+ 
  ## Window 1
  -- request 1 (turn) --
--00:additional_tools/developer (3; hash=70b97075c82326c5):
--        - namespace/functions; hash=261d473e36580e83
-+00:additional_tools/developer (3; hash=d8788c41ada14e8d):
-+        - namespace/functions; hash=8cf1fac772c0b4eb
+-00:additional_tools/developer (3; hash=8ca66568be8108a5):
+-        - namespace/functions; hash=9ddca5e8a8f1647a
++00:additional_tools/developer (3; hash=0fec7b21788bc4cd):
++        - namespace/functions; hash=4b4474e901273522
            - custom/exec
            - function/wait
            - function/request_user_input_async

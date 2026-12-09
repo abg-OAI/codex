@@ -280,10 +280,32 @@ mod tests {
     }
 
     /// Native reconstruction preserves current context and its baselines without summarization.
+    #[test_case::test_case(false; "fixed_retention")]
+    #[test_case::test_case(true; "elastic_retention")]
     #[tokio::test]
-    async fn restart_checkpoint_preserves_native_context_and_settings() {
+    async fn restart_checkpoint_preserves_native_context_and_settings(elastic: bool) {
         let (session, mut turn) = make_session_and_context().await;
         turn.history_mode = ThreadHistoryMode::Paginated;
+        let policy = elastic.then_some(codex_protocol::protocol::GuardianRetentionPolicy {
+            assistant_record_bytes: Some(2048),
+            user_record_bytes: Some(4096),
+        });
+        let retention = policy.map(|policy| codex_history::MessageRetention {
+            thread_id: session.thread_id(),
+            policy,
+        });
+        {
+            let mut state = session.state.lock().await;
+            state.session_configuration.guardian_retention = policy;
+            state.history = ContextManager::for_session(
+                turn.root_capabilities_restricted,
+                &turn.config.features,
+                turn.config.guardian_reuses_parent_compaction(),
+                turn.config.guardian_context_budgeting(),
+                session.context_ids.clone(),
+                retention,
+            );
+        }
         let turn = Arc::new(turn);
         let step = StepContext::for_test(Arc::clone(&turn));
         session
@@ -316,6 +338,14 @@ mod tests {
         };
         let serialized = serde_json::to_vec(&checkpoint).unwrap();
         let persisted: Vec<RolloutItem> = serde_json::from_slice(&serialized).unwrap();
+        assert_eq!(
+            codex_history::MessageRetention::saved(&persisted[..1], session.thread_id()),
+            retention
+        );
+        assert_eq!(
+            codex_history::MessageRetention::saved(&persisted, session.thread_id()),
+            retention
+        );
         let restored = session
             .reconstruct_history_from_rollout(&turn, &persisted)
             .await;

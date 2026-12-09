@@ -798,7 +798,7 @@ index cd090af5fd538aaf5e1a0c931f85bd9d403709e8..b0ea2a0067c2ed9789c1ec20a8ff218b
                  approvals_reviewer: Some(ApprovalsReviewer::User),
                  permissions: Some(":workspace".to_string()),
 diff --git a/codex-rs/app-server/tests/suite/v2/thread_shell_command.rs b/codex-rs/app-server/tests/suite/v2/thread_shell_command.rs
-index 561b890d18d5f7a641d576f4b2dec72273a3dabc..4ba2fd6c2d81b2ed1e9538e3483eeb891d1e902b 100644
+index 4d6e2f6bf6d18e00d4b34b6b1b7fc6c082940c36..39177b33cc9f0a72472ecca1accd621a40946b94 100644
 --- a/codex-rs/app-server/tests/suite/v2/thread_shell_command.rs
 +++ b/codex-rs/app-server/tests/suite/v2/thread_shell_command.rs
 @@ -2,6 +2,7 @@ use anyhow::Result;
@@ -838,7 +838,7 @@ index 561b890d18d5f7a641d576f4b2dec72273a3dabc..4ba2fd6c2d81b2ed1e9538e3483eeb89
 +    let thread = resume_saved_shell_thread(&mut mcp, &codex_home).await?;
 +    assert_eq!(thread.turns.len(), 1);
      let (shell_command, expected_output) = current_shell_output_command("hello from bang")?;
-
+ 
      let _: ThreadShellCommandResponse = mcp
 @@ -135,8 +130,8 @@ async fn thread_shell_command_history_responses_exclude_persisted_command_execut
              },
@@ -848,8 +848,8 @@ index 561b890d18d5f7a641d576f4b2dec72273a3dabc..4ba2fd6c2d81b2ed1e9538e3483eeb89
 -    assert_no_command_executions(&thread.turns[0].items, "thread/read");
 +    assert_eq!(thread.turns.len(), 2);
 +    assert_no_command_executions(&thread.turns[1].items, "thread/read");
-
-     let ThreadTurnsListResponse { data, .. } = mcp
+ 
+     let TurnsPage { data, .. } = mcp
          .request(|request_id| ClientRequest::ThreadTurnsList {
 @@ -150,20 +145,21 @@ async fn thread_shell_command_history_responses_exclude_persisted_command_execut
              },
@@ -859,7 +859,7 @@ index 561b890d18d5f7a641d576f4b2dec72273a3dabc..4ba2fd6c2d81b2ed1e9538e3483eeb89
 -    assert_no_command_executions(&data[0].items, "thread/turns/list");
 +    assert_eq!(data.len(), 2);
 +    assert_no_command_executions(&data[1].items, "thread/turns/list");
-
+ 
      let ThreadForkResponse { thread, .. } = mcp
          .request(|request_id| ClientRequest::ThreadFork {
              request_id,
@@ -874,7 +874,7 @@ index 561b890d18d5f7a641d576f4b2dec72273a3dabc..4ba2fd6c2d81b2ed1e9538e3483eeb89
 -    assert_no_command_executions(&thread.turns[0].items, "thread/fork");
 +    assert_eq!(thread.turns.len(), 2);
 +    assert_no_command_executions(&thread.turns[1].items, "thread/fork");
-
+ 
      Ok(())
  }
 @@ -245,15 +241,8 @@ async fn check_thread_shell_command_in_active_turn(timeout_ms: Option<i64>) -> R
@@ -922,7 +922,7 @@ index 561b890d18d5f7a641d576f4b2dec72273a3dabc..4ba2fd6c2d81b2ed1e9538e3483eeb89
 @@ -534,6 +523,30 @@ async fn thread_shell_command_rejects_invalid_timeouts_before_execution() -> Res
      Ok(())
  }
-
+ 
 +async fn resume_saved_shell_thread(
 +    mcp: &mut TestAppServer,
 +    codex_home: &std::path::Path,

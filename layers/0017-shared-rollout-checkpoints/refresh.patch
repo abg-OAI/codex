@@ -466,17 +466,17 @@ index 11e69e21496126a4c5eaec15552f656122242e8d..ff265fb85072bf7c506fe5e045bf5ebc
              .await?;
      }
 diff --git a/codex-rs/thread-store/src/local/thread_history.rs b/codex-rs/thread-store/src/local/thread_history.rs
-index cff15327b04b89c8c05be32d021d02f61b0e9c22..ecb51907241136d48912add4acc83847ec8c827b 100644
+index a8d1e66e1c7748a723ff35bf895b89983695c3be..269c23be0118c03eac8059ab72dd9b0d318c8fae 100644
 --- a/codex-rs/thread-store/src/local/thread_history.rs
 +++ b/codex-rs/thread-store/src/local/thread_history.rs
-@@ -16,6 +16,7 @@ mod realtime;
+@@ -19,6 +19,7 @@ mod realtime;
  mod realtime_stream;
  mod search;
  mod segment_paging;
 +mod split_turn_summary;
  mod turn_lookup;
-
- pub(super) use read::list_items;
+ pub(super) mod turn_sources;
+ 
 diff --git a/codex-rs/thread-store/src/local/thread_history/read.rs b/codex-rs/thread-store/src/local/thread_history/read.rs
 index acec4fcbdcd6c002086c06f8f35d12d7e9ccc638..0c689dd8d4e85383043be30b46763309cf29d482 100644
 --- a/codex-rs/thread-store/src/local/thread_history/read.rs

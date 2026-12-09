@@ -1264,15 +1264,15 @@ index f7e0a028d2dbebb330a07db84e6515293d000d53..2e3c67c0b2f5ebf5f90dbece08461fb3
              client_turn_id: None,
              direct_only_tool_namespaces: start_options.direct_only_tool_namespaces,
 diff --git a/codex-rs/core/src/tools/spec_plan.rs b/codex-rs/core/src/tools/spec_plan.rs
-index 2ca13fd73ef8ababdcd22b46f267bdde5728b744..93ceac641862042918b47940294f0bd8a51b3d3b 100644
+index 75e7aaee63457407452fcb6c233fceca7bd96e25..aa012e17f47ccf1cdf548f03b9805083d2635e23 100644
 --- a/codex-rs/core/src/tools/spec_plan.rs
 +++ b/codex-rs/core/src/tools/spec_plan.rs
-@@ -150,6 +150,7 @@ pub(crate) fn build_tool_router(
+@@ -202,6 +202,7 @@ pub(crate) fn build_tool_router(
      };
-     let mut registry = ToolRegistry::with_tool_policy(Arc::clone(&session.tool_policy));
+     let mut registry = ToolRegistry::with_tool_policy(Arc::clone(&tool_policy));
      add_core_tool_sources(&context, &mut registry);
 +    saffron::register_tools(session, turn_context, &mut registry);
-
+ 
      let registered_mcp_tools = session.services.mcp_handler_cache.append_mcp_tools(
          mcp,
 diff --git a/codex-rs/core/tests/suite/agent_control_tests.rs b/codex-rs/core/tests/suite/agent_control_tests.rs

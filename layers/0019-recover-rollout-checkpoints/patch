@@ -42,20 +42,20 @@ index d950c467e99d6cc24c7ca50eb83e3d1c39aa94fe..4fc7b00f740be2b7bf301ae8c4722335
  pub use reverse_jsonl_scanner::ReverseJsonlScanner;
  pub use reverse_jsonl_scanner::ScanOutcome;
 diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
-index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcbbe633acd 100644
+index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1a3c44b71 100644
 --- a/codex-rs/rollout/src/recorder.rs
 +++ b/codex-rs/rollout/src/recorder.rs
 @@ -1,5 +1,8 @@
  //! Persist Codex session rollouts (.jsonl) so sessions can be replayed or inspected later.
-
+ 
 +mod checkpoint;
 +pub use checkpoint::ensure_checkpoint_complete;
 +
  use std::collections::HashSet;
  use std::fs;
  use std::fs::File;
-@@ -128,6 +131,15 @@ pub enum RolloutRecorderParams {
-
+@@ -130,6 +133,15 @@ pub enum RolloutRecorderParams {
+ 
  enum RolloutCmd {
      AddItems(Vec<RolloutItem>),
 +    StageContinuation {
@@ -70,28 +70,28 @@ index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcb
      ReadUnpersistedSessionMeta {
          ack: oneshot::Sender<Option<SessionMeta>>,
      },
-@@ -149,7 +161,7 @@ enum RolloutCmd {
- /// Observable state for the background rollout writer task.
+@@ -152,7 +164,7 @@ enum RolloutCmd {
+ #[derive(Default)]
  struct RolloutWriterTask {
      // The task, not just its caller, owns the lock until queued file writes finish.
 -    _writer_lock: Option<Arc<crate::WriterLockGuard>>,
 +    writer_lock: Option<Arc<crate::WriterLockGuard>>,
+     /// Only the recorder that creates the rollout can publish its first metadata line.
+     creation_meta_flushed: Option<AtomicBool>,
      handle: Mutex<Option<JoinHandle<()>>>,
-     terminal_failure: Mutex<Option<Arc<IoError>>>,
- }
-@@ -158,7 +170,7 @@ impl RolloutWriterTask {
-     /// Create task observability state before spawning the writer.
-     fn new(writer_lock: Option<Arc<crate::WriterLockGuard>>) -> Self {
-         Self {
--            _writer_lock: writer_lock,
-+            writer_lock,
-             handle: Mutex::new(None),
-             terminal_failure: Mutex::new(None),
-         }
-@@ -1131,6 +1143,53 @@ impl RolloutRecorder {
+@@ -1001,7 +1013,7 @@ impl RolloutRecorder {
+                     open_rollout_for_append(path.as_path(), writer_lock.clone()).await?;
+                 RolloutWriterState {
+                     writer_task: Arc::new(RolloutWriterTask {
+-                        _writer_lock: writer_lock,
++                        writer_lock,
+                         ..Default::default()
+                     }),
+                     writer: Some(JsonlWriter { file }),
+@@ -1095,6 +1107,53 @@ impl RolloutRecorder {
              })
      }
-
+ 
 +    /// Persist one compaction batch under the stable thread's writer lock. An
 +    /// interrupted append can be completed from the adjacent durable intent.
 +    pub async fn record_checkpoint(&self, items: Vec<RolloutItem>) -> std::io::Result<()> {
@@ -142,7 +142,7 @@ index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcb
      /// Materialize the rollout file and persist all buffered items.
      ///
      /// This is idempotent. If materialization fails, the recorder keeps all pending items in memory
-@@ -1177,7 +1236,8 @@ impl RolloutRecorder {
+@@ -1141,7 +1200,8 @@ impl RolloutRecorder {
          path: &Path,
      ) -> std::io::Result<(Vec<RolloutItem>, Option<ThreadId>, usize)> {
          trace!("Resuming rollout from {path:?}");
@@ -152,7 +152,7 @@ index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcb
              let mut items: Vec<RolloutItem> = Vec::new();
              let mut thread_id: Option<ThreadId> = None;
              let mut parse_errors = 0usize;
-@@ -1238,7 +1298,9 @@ impl RolloutRecorder {
+@@ -1202,7 +1262,9 @@ impl RolloutRecorder {
              );
              Ok((items, thread_id, parse_errors))
          })
@@ -161,12 +161,21 @@ index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcb
 +        ensure_checkpoint_complete(path)?;
 +        Ok(result)
      }
-
+ 
      pub async fn get_rollout_history(path: &Path) -> std::io::Result<InitialHistory> {
-@@ -1849,6 +1911,48 @@ impl RolloutWriterState {
+@@ -1780,7 +1842,7 @@ impl RolloutWriterState {
+     ) -> Self {
+         Self {
+             writer_task: Arc::new(RolloutWriterTask {
+-                _writer_lock: writer_lock,
++                writer_lock,
+                 creation_meta_flushed: Some(AtomicBool::new(false)),
+                 ..Default::default()
+             }),
+@@ -1842,6 +1904,48 @@ impl RolloutWriterState {
          Ok(())
      }
-
+ 
 +    async fn stage_continuation(&mut self, items: Vec<RolloutItem>) -> std::io::Result<()> {
 +        if !self.is_deferred() || !self.pending_items.is_empty() {
 +            return Err(IoError::other("continuation needs a new deferred recorder"));
@@ -212,7 +221,7 @@ index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcb
      async fn shutdown(&mut self) -> std::io::Result<()> {
          if self.is_deferred() && self.pending_items.is_empty() {
              return Ok(());
-@@ -1997,6 +2101,21 @@ async fn rollout_writer(
+@@ -1993,6 +2097,21 @@ async fn rollout_writer(
                  state.add_items(items);
                  state.flush_if_materialized().await;
              }
@@ -234,7 +243,7 @@ index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcb
              RolloutCmd::Persist { ack } => {
                  let _ = ack.send(state.persist().await);
              }
-@@ -2071,6 +2190,11 @@ async fn open_rollout_for_append(
+@@ -2067,6 +2186,11 @@ async fn open_rollout_for_append(
      path: &Path,
      writer_lock: Option<Arc<crate::WriterLockGuard>>,
  ) -> std::io::Result<(PathBuf, tokio::fs::File, RolloutOrdinalState)> {
@@ -246,10 +255,10 @@ index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcb
      let refresh_modified_time =
          !tokio::fs::try_exists(compression::plain_rollout_path(path)).await?;
      let path = compression::materialize_rollout_for_append(path, writer_lock.clone()).await?;
-@@ -2121,12 +2245,8 @@ struct RolloutLineRef<'a> {
+@@ -2117,12 +2241,8 @@ struct RolloutLineRef<'a> {
      item: &'a RolloutItem,
  }
-
+ 
 -impl JsonlWriter {
 -    async fn write_rollout_item(
 -        &mut self,
@@ -261,10 +270,10 @@ index 64b3cd41d3bcb7234c76554f77d692a447f7f29b..b8fd9a2b24c3f4d2b6e74c7fc188ebcb
          let timestamp_format: &[FormatItem] = format_description!(
              "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
          );
-@@ -2134,11 +2254,21 @@ impl JsonlWriter {
+@@ -2130,11 +2250,21 @@ impl JsonlWriter {
              .format(timestamp_format)
              .map_err(|e| IoError::other(format!("failed to format timestamp: {e}")))?;
-
+ 
 -        let line = RolloutLineRef {
 +        Ok(Self {
              timestamp,

@@ -23,21 +23,21 @@ index 5ebfb216210dbfaf37d2cb7b6b6feba84e07d268..e36f2a06ddb88770f5578eba80682cfd
                              // Tool bodies are not sender authorization evidence.
                              TruncationPolicy::Bytes(0),
 diff --git a/codex-rs/core/src/compact.rs b/codex-rs/core/src/compact.rs
-index 41d0b4b86d7cb02293791bb0e6cce5791f96a3e3..f1f56d09e7aff3493f98d0e8738820a94bae03e7 100644
+index 907676ee3b4ad63fb742f1a3dec0c3fba67afe1c..5da7637d4509c215618d750f9c0346d7d2f2cefd 100644
 --- a/codex-rs/core/src/compact.rs
 +++ b/codex-rs/core/src/compact.rs
-@@ -25,6 +25,7 @@ use crate::hook_runtime::run_post_compact_hooks;
- use crate::hook_runtime::run_pre_compact_hooks;
- use crate::responses_metadata::CodexResponsesMetadata;
- use crate::responses_metadata::CompactionTurnMetadata;
+@@ -28,6 +28,7 @@ use crate::responses_metadata::CompactionTurnMetadata;
+ use crate::responses_retry::ResponsesStreamRequest;
+ use crate::responses_retry::ResponsesStreamRetryState;
+ use crate::responses_retry::handle_response_stream_error;
 +use crate::saffron::compaction_requests::CompactedInput;
  use crate::session::FileAudioDurations;
  use crate::session::RequestEffortUsage;
  use crate::session::session::Session;
-@@ -405,7 +406,11 @@ async fn run_compact_task_inner_impl(
+@@ -427,7 +428,11 @@ async fn run_compact_task_inner_impl(
      };
      let summary_text = format!("{SUMMARY_PREFIX}\n{summary_suffix}");
-
+ 
 -    let mut new_history = build_compacted_history(&history_snapshot, &summary_text);
 +    let agent_path = turn_context
 +        .session_source
@@ -47,9 +47,9 @@ index 41d0b4b86d7cb02293791bb0e6cce5791f96a3e3..f1f56d09e7aff3493f98d0e8738820a9
      if let Some(summary_item) = new_history.last_mut() {
          // This replacement history skips `record_conversation_items`; only the appended summary
          // belongs to this compaction turn.
-@@ -618,20 +623,43 @@ pub(crate) struct CompactedUserMessage<'a> {
+@@ -640,20 +645,43 @@ pub(crate) struct CompactedUserMessage<'a> {
  }
-
+ 
  #[cfg(test)]
 -pub(crate) fn collect_user_messages(items: &[ResponseItem]) -> Vec<CompactedUserMessage<'_>> {
 +/// Collects ordinary user input for compaction tests.
@@ -62,7 +62,7 @@ index 41d0b4b86d7cb02293791bb0e6cce5791f96a3e3..f1f56d09e7aff3493f98d0e8738820a9
 +        })
          .collect()
  }
-
+ 
 -fn annotated_user_messages(
 -    items: &[ResponseItemEnvelope],
 -) -> impl DoubleEndedIterator<Item = (usize, CompactedUserMessage<'_>)> {
@@ -98,12 +98,12 @@ index 41d0b4b86d7cb02293791bb0e6cce5791f96a3e3..f1f56d09e7aff3493f98d0e8738820a9
 +            Some((position, input))
 +        })
  }
-
+ 
  fn compacted_user_message<'a>(
-@@ -732,9 +760,11 @@ pub(crate) fn insert_initial_context_before_last_real_user_or_summary(
+@@ -754,9 +782,11 @@ pub(crate) fn insert_initial_context_before_last_real_user_or_summary(
      compacted_history
  }
-
+ 
 +/// Retains recent input under the local token budget and appends the summary last.
  pub(crate) fn build_compacted_history(
      history: &ContextManager,
@@ -112,14 +112,14 @@ index 41d0b4b86d7cb02293791bb0e6cce5791f96a3e3..f1f56d09e7aff3493f98d0e8738820a9
  ) -> Vec<ResponseItemEnvelope> {
      build_compacted_history_with_limit(
          &ActiveInputContext::from_history(history),
-@@ -742,15 +772,18 @@ pub(crate) fn build_compacted_history(
+@@ -764,15 +794,18 @@ pub(crate) fn build_compacted_history(
          summary_text,
          COMPACT_USER_MESSAGE_MAX_TOKENS,
          &history.file_audio_durations,
 +        agent_path,
      )
  }
-
+ 
 +/// Shares one chronological budget across ordinary user input and admitted requests.
  fn build_compacted_history_with_limit(
      active: &ActiveInputContext<'_>,
@@ -131,7 +131,7 @@ index 41d0b4b86d7cb02293791bb0e6cce5791f96a3e3..f1f56d09e7aff3493f98d0e8738820a9
  ) -> Vec<ResponseItemEnvelope> {
      // An injected user message can qualify under both budgets. Its position
      // identifies the occurrence even if another message has the same client ID.
-@@ -762,10 +795,34 @@ fn build_compacted_history_with_limit(
+@@ -784,10 +817,34 @@ fn build_compacted_history_with_limit(
      );
      if max_tokens > 0 {
          let mut remaining = max_tokens;
@@ -1187,3 +1187,15 @@ index a50fa70eef03679c15fe7aee4216ffefbbd9948f..27f1c8fa55f90b67bdbf6f3ef8d2af4f
      /// Complete retained records actually delivered by this Guardian message. Host-only.
      #[serde(default, skip_serializing_if = "Vec::is_empty")]
      pub guardian_sources: Vec<RetainedSource>,
+diff --git a/codex-rs/core/src/compact_remote_v2_media_budget_tests.rs b/codex-rs/core/src/compact_remote_v2_media_budget_tests.rs
+index 1c7f4e18062407c217a2420d43ec3abf814b463b..c5a325091f8dd955a58d477332a083765e4a1152 100644
+--- a/codex-rs/core/src/compact_remote_v2_media_budget_tests.rs
++++ b/codex-rs/core/src/compact_remote_v2_media_budget_tests.rs
+@@ -216,6 +216,7 @@ fn guardian_keeps_the_transcript_of_the_retained_inline_clip() {
+         budget,
+         RetainedImageBudget::Enabled,
+         &durations,
++        /*agent_path*/ None,
+     );
+     let [envelope] = retained.as_slice() else {
+         panic!("expected one retained message");
