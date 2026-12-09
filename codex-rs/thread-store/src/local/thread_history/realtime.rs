@@ -56,6 +56,7 @@ pub(in crate::local) async fn list_timeline(
         .resolve_rollout_lineage_for_history_page(params.thread_id)
         .await?;
     let pool = store.thread_history_db().await?;
+    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
     let cursor = params
         .cursor
         .as_deref()
@@ -92,6 +93,7 @@ pub(in crate::local) async fn list_timeline(
         if cursor_position.is_some_and(|position| position < segment.start_ordinal()) {
             continue;
         }
+        super::projected_items::ensure(store, segment).await?;
         let upper = segment
             .end_ordinal()
             .map(|value| sqlite_integer(value, "rollout ordinal"))

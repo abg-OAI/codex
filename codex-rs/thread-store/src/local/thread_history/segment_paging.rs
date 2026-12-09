@@ -90,6 +90,7 @@ pub(super) async fn page_turn_rows(
     params: &ListTurnsParams,
     options: TurnReadOptions<'_>,
 ) -> ThreadStoreResult<SegmentPage<StoredTurnRow>> {
+    let store = lineage.store();
     let TurnReadOptions {
         include_sources: include_metadata,
         turn_id,
@@ -111,6 +112,9 @@ pub(super) async fn page_turn_rows(
             break;
         };
         let segment = range.segment;
+        if matches!(items_view, StoredTurnItemsView::Summary) {
+            super::projected_items::ensure(store, segment).await?;
+        }
         let remaining = remaining_limit(page_size, rows.len())?;
         let mut query = QueryBuilder::<Sqlite>::new("");
         if matches!(items_view, StoredTurnItemsView::Summary) {
@@ -286,6 +290,7 @@ pub(super) async fn page_item_rows(
     lineage: &mut LineageWalk<'_>,
     params: &ListItemsParams,
 ) -> ThreadStoreResult<SegmentPage<StoredThreadItemRow>> {
+    let store = lineage.store();
     let (cursor, anchor_item_id) = match params.position.as_ref() {
         Some(ListItemsPosition::Cursor(cursor)) => (Some(cursor.as_str()), None),
         Some(ListItemsPosition::ItemAnchor { item_id }) => (None, Some(item_id.as_str())),
@@ -337,6 +342,8 @@ pub(super) async fn page_item_rows(
         }
         let mut anchor = None;
         for segment in lineage.resolve_all().await?.iter().rev() {
+            super::projected_items::ensure_for_turn(store, segment, params.turn_id.as_deref())
+                .await?;
             let mut query = QueryBuilder::<Sqlite>::new(
                 "SELECT rollout_ordinal FROM thread_items WHERE thread_id = ",
             );
@@ -376,6 +383,7 @@ pub(super) async fn page_item_rows(
             break;
         };
         let segment = range.segment;
+        super::projected_items::ensure_for_turn(store, segment, params.turn_id.as_deref()).await?;
         let remaining = remaining_limit(params.page_size, rows.len())?;
         let mut query = QueryBuilder::<Sqlite>::new(
             r#"
@@ -441,6 +449,7 @@ async fn page_updated_item_rows(
     cursor: Option<&str>,
     update_boundary: UpdateOrdinalBoundary,
 ) -> ThreadStoreResult<SegmentPage<StoredThreadItemRow>> {
+    let store = lineage.store();
     let cursor = parse_cursor(
         cursor,
         params.thread_id,
@@ -454,6 +463,7 @@ async fn page_updated_item_rows(
             break;
         };
         let segment = range.segment;
+        super::projected_items::ensure_for_turn(store, segment, params.turn_id.as_deref()).await?;
         let remaining = remaining_limit(params.page_size, rows.len())?;
         let mut query = QueryBuilder::<Sqlite>::new(
             r#"
