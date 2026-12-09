@@ -375,6 +375,7 @@ mod tests {
                                 name: name.to_string(),
                                 description: name.to_string(),
                                 input_schema: json!({"type": "object"}),
+                                output_schema: None,
                                 defer_loading: false,
                             })
                         })
@@ -678,6 +679,7 @@ mod tests {
                     name: format!("codex_app__{name}"),
                     description: name.to_string(),
                     input_schema: json!({"type": "object"}),
+                    output_schema: None,
                     defer_loading: false,
                 })
             })
@@ -799,6 +801,7 @@ mod tests {
                     name: format!("codex_app__{name}"),
                     description: name.to_string(),
                     input_schema: json!({"type": "object"}),
+                    output_schema: None,
                     defer_loading: false,
                 })
             })

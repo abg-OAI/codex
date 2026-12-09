@@ -932,11 +932,11 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
                  let thread = Arc::new(CodexThread::new(
                      Arc::clone(&session),
 diff --git a/codex-rs/thread-store/src/local/mod.rs b/codex-rs/thread-store/src/local/mod.rs
-index 006d8c6b8d12ad622aad1a516d7179c8c3cb1a2c..89221ce91a375c78df2a8b7654ee422282aafa6e 100644
+index 4a93cc4cf57e250414d587806a49191c4027d8df..315d774018f6979a6a0fcf4f3f96c55f66de5e7b 100644
 --- a/codex-rs/thread-store/src/local/mod.rs
 +++ b/codex-rs/thread-store/src/local/mod.rs
-@@ -330,6 +330,30 @@ impl LocalThreadStore {
-         self.state_db.clone()
+@@ -343,6 +343,30 @@ impl LocalThreadStore {
+         self.state_db.is_some() && matches!(self.config.sqlite.is_nfs().await, Ok(false))
      }
  
 +    /// Finds candidate turns already present in a paginated thread's visible history.

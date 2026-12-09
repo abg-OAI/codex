@@ -305,10 +305,10 @@ index 020fc32f57e33c445a36dff8d0b2386bfd240d16..badd9026ae53ec190b34ff5225f56863
  #[expect(
      clippy::await_holding_invalid_type,
 diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
-index b4b8bda7f94fccff79d7b434692bc8f26b3c22b6..64b3cd41d3bcb7234c76554f77d692a447f7f29b 100644
+index f09aa8138478dc7c08b9192d31d0fe8543644621..b901705831bf31dbd1ec8373d3ba7c34be62b6c1 100644
 --- a/codex-rs/rollout/src/recorder.rs
 +++ b/codex-rs/rollout/src/recorder.rs
-@@ -99,6 +99,8 @@ pub enum RolloutRecorderParams {
+@@ -101,6 +101,8 @@ pub enum RolloutRecorderParams {
          /// `rollout-<timestamp>-<conversation_id>_<rollout_id>.jsonl`, because revert keeps the
          /// thread ID stable while creating a new immutable rollout file.
          rollout_id_override: Option<RolloutId>,
@@ -317,7 +317,7 @@ index b4b8bda7f94fccff79d7b434692bc8f26b3c22b6..64b3cd41d3bcb7234c76554f77d692a4
          forked_from_id: Option<ThreadId>,
          attached_thread: bool,
          forked_from_ordinal_exclusive: Option<u64>,
-@@ -221,6 +223,7 @@ impl RolloutRecorderParams {
+@@ -217,6 +219,7 @@ impl RolloutRecorderParams {
              session_id: conversation_id.into(),
              conversation_id,
              rollout_id_override: None,
@@ -325,10 +325,10 @@ index b4b8bda7f94fccff79d7b434692bc8f26b3c22b6..64b3cd41d3bcb7234c76554f77d692a4
              forked_from_id,
              attached_thread: false,
              forked_from_ordinal_exclusive: None,
-@@ -285,6 +288,18 @@ impl RolloutRecorderParams {
+@@ -281,6 +284,18 @@ impl RolloutRecorderParams {
          self
      }
-
+ 
 +    /// Preserve logical creation time when only the physical rollout changes.
 +    /// The filename still uses the new file's creation time.
 +    pub fn with_session_timestamp(mut self, timestamp: String) -> Self {
@@ -344,7 +344,7 @@ index b4b8bda7f94fccff79d7b434692bc8f26b3c22b6..64b3cd41d3bcb7234c76554f77d692a4
      pub fn with_selected_capability_roots(
          mut self,
          selected_capability_roots: Vec<SelectedCapabilityRoot>,
-@@ -947,6 +962,7 @@ impl RolloutRecorder {
+@@ -910,6 +925,7 @@ impl RolloutRecorder {
                  session_id,
                  conversation_id,
                  rollout_id_override,
@@ -352,13 +352,13 @@ index b4b8bda7f94fccff79d7b434692bc8f26b3c22b6..64b3cd41d3bcb7234c76554f77d692a4
                  forked_from_id,
                  attached_thread,
                  forked_from_ordinal_exclusive,
-@@ -988,7 +1004,7 @@ impl RolloutRecorder {
+@@ -949,7 +965,7 @@ impl RolloutRecorder {
                      forked_from_ordinal_exclusive: forked_from_ordinal_exclusive
                          .filter(|_| forked_from_id.is_some()),
                      parent_thread_id,
 -                    timestamp,
 +                    timestamp: session_timestamp.unwrap_or(timestamp),
-                     cwd: cwd.clone(),
+                     cwd,
                      runtime_workspace_roots,
                      originator,
 diff --git a/codex-rs/thread-store/src/live_thread.rs b/codex-rs/thread-store/src/live_thread.rs

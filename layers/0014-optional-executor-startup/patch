@@ -48,7 +48,7 @@ index f1c6f3abd7c62d3b8461113e05987c2a055b3720..8c9579534596e078ee4ce271e19ad679
                          }
                      };
 diff --git a/codex-rs/core/src/agents_md.rs b/codex-rs/core/src/agents_md.rs
-index 570260be03792d8d0e3a3e764851b94954620df5..d06b7454ea49cbd1f0b3572c4a38160f4c82ea50 100644
+index 35fb8bbc6b4581080a321162d7abf4258ba33623..61ca4a07342f93c4cb769b6d9510f2c1f7ff40c6 100644
 --- a/codex-rs/core/src/agents_md.rs
 +++ b/codex-rs/core/src/agents_md.rs
 @@ -20,6 +20,7 @@
@@ -59,20 +59,15 @@ index 570260be03792d8d0e3a3e764851b94954620df5..d06b7454ea49cbd1f0b3572c4a38160f
  use codex_config::ConfigLayerSource;
  use codex_config::default_project_root_markers;
  use codex_config::merge_toml_values;
-@@ -33,10 +34,12 @@ use codex_file_system::FindUpErrorPolicy;
- use codex_file_system::MAX_METADATA_BATCH_BYTES;
- use codex_file_system::MAX_METADATA_BATCH_PROBES;
- use codex_file_system::find_nearest_ancestor_with_markers;
-+use codex_protocol::protocol::TurnEnvironmentSelection;
- use codex_utils_absolute_path::AbsolutePathBuf;
+@@ -38,6 +39,7 @@ use codex_utils_absolute_path::AbsolutePathBuf;
  use codex_utils_path_uri::PathConvention;
  use codex_utils_path_uri::PathUri;
  use futures::StreamExt;
 +use std::collections::HashMap;
  use std::io;
- use toml::Value as TomlValue;
- use tracing::error;
-@@ -62,6 +65,16 @@ pub(crate) async fn load_project_instructions(
+ use std::time::Duration;
+ use tokio::time::Instant;
+@@ -69,6 +71,16 @@ pub(crate) async fn load_project_instructions(
      config: &Config,
      environments: &TurnEnvironmentSnapshot,
      warnings: &mut Vec<String>,
@@ -89,9 +84,9 @@ index 570260be03792d8d0e3a3e764851b94954620df5..d06b7454ea49cbd1f0b3572c4a38160f
  ) -> io::Result<LoadedAgentsMd> {
      let mut loaded = LoadedAgentsMd::default();
      if config.active_project.is_untrusted() || config.project_doc_max_bytes == 0 {
-@@ -87,7 +100,11 @@ pub(crate) async fn load_project_instructions(
-         .then(|| turn_environment.sandbox_context(/*additional_permissions*/ None));
-         match read_agents_md(
+@@ -96,7 +108,11 @@ pub(crate) async fn load_project_instructions(
+         let mut current_file = None;
+         let load = read_agents_md(
              config,
 -            filesystem.as_ref(),
 +            discovered
@@ -99,13 +94,13 @@ index 570260be03792d8d0e3a3e764851b94954620df5..d06b7454ea49cbd1f0b3572c4a38160f
 +                .find(|discovered| discovered.selection == turn_environment.selection)
 +                .map(InstructionFiles::Cached)
 +                .unwrap_or(InstructionFiles::Live(filesystem.as_ref())),
-             &turn_environment.selection.environment_id,
-             turn_environment.cwd(),
+             &turn_environment.selection,
              remaining,
-@@ -124,6 +141,113 @@ pub(crate) async fn load_project_instructions(
+             sandbox.as_ref(),
+@@ -147,11 +163,118 @@ pub(crate) async fn load_project_instructions(
      Ok(loaded)
  }
-
+ 
 +/// Completed discovery for one environment, reusable only with the same selection.
 +#[derive(Clone)]
 +pub(crate) struct DiscoveredProjectInstructions {
@@ -213,30 +208,28 @@ index 570260be03792d8d0e3a3e764851b94954620df5..d06b7454ea49cbd1f0b3572c4a38160f
 +    }
 +}
 +
- /// Attempt to locate and load AGENTS.md documentation.
- ///
- /// On success returns `Ok(Some(loaded))` where `loaded` contains every
-@@ -133,14 +257,14 @@ pub(crate) async fn load_project_instructions(
+ /// Loads project instructions for one environment, returning an empty collection if none are found.
  #[tracing::instrument(name = "agents_md.load", skip_all, fields(max_total = max_total))]
  async fn read_agents_md(
      config: &Config,
 -    fs: &dyn ExecutorFileSystem,
 +    files: InstructionFiles<'_>,
-     environment_id: &str,
-     cwd: &PathUri,
+     selection: &TurnEnvironmentSelection,
      max_total: usize,
      sandbox: Option<&FileSystemSandboxContext>,
-     warnings: &mut Vec<String>,
- ) -> io::Result<Option<LoadedAgentsMd>> {
+@@ -160,7 +283,7 @@ async fn read_agents_md(
+ ) -> io::Result<LoadedAgentsMd> {
+     let environment_id = &selection.environment_id;
+     let cwd = &selection.cwd;
 -    let paths = agents_md_paths(config, cwd, fs, sandbox).await?;
 +    let paths = files.paths(config, cwd, sandbox).await?;
      let mut remaining = max_total;
      let mut loaded = LoadedAgentsMd::default();
-
-@@ -154,12 +278,11 @@ async fn read_agents_md(
-             break;
+ 
+@@ -175,12 +298,11 @@ async fn read_agents_md(
          }
-
+ 
+         *current_file = Some(p.clone());
 -        let mut data = match fs.read_file(&p, ReadFileOptions::default(), sandbox).await {
 +        let (mut data, size) = match files.read(&p, sandbox).await {
              Ok(data) => data,
@@ -328,37 +321,19 @@ index ff38ca573e3ae1f1c4a2289d1a5fc86f0866cd09..03f4bd2d04f131d58c29fdaa45f2a6e3
                  cached.as_deref().cloned().unwrap_or_default()
              }
 diff --git a/codex-rs/core/src/agents_md_tests.rs b/codex-rs/core/src/agents_md_tests.rs
-index 354c5d21a580421202d0c1299fd160c2f5a8c988..ba6b947a843530347a6caccf340a0f31bfc9ba66 100644
+index 25bc97da3d5042a64adbea992347f3bbdaac61f7..f58570e5114a9a506304797cf4f6d0ded54deccf 100644
 --- a/codex-rs/core/src/agents_md_tests.rs
 +++ b/codex-rs/core/src/agents_md_tests.rs
-@@ -740,7 +740,7 @@ async fn read_agents_md_loads_cwd_instructions_when_parent_markers_are_unreadabl
-     let cwd = config.cwd.clone();
-     let loaded = read_agents_md(
-         &config.config,
--        &fs,
-+        InstructionFiles::Live(&fs),
-         "local",
-         &PathUri::from_abs_path(&cwd),
+@@ -386,7 +386,7 @@ async fn read_agents_md(
+     let environments = resolved_local_environments([("local", config.cwd.clone())]);
+     super::read_agents_md(
+         config,
+-        fs,
++        InstructionFiles::Live(fs),
+         environments.local_selection().expect("local environment"),
          config.project_doc_max_bytes,
-@@ -768,7 +768,7 @@ async fn read_agents_md_propagates_read_errors() {
-     let cwd = config.cwd.clone();
-     let err = read_agents_md(
-         &config.config,
--        &fs,
-+        InstructionFiles::Live(&fs),
-         "local",
-         &PathUri::from_abs_path(&cwd),
-         config.project_doc_max_bytes,
-@@ -795,7 +795,7 @@ async fn read_agents_md_ignores_files_removed_after_discovery() {
-     let cwd = config.cwd.clone();
-     let loaded = read_agents_md(
-         &config.config,
--        &fs,
-+        InstructionFiles::Live(&fs),
-         "local",
-         &PathUri::from_abs_path(&cwd),
-         config.project_doc_max_bytes,
-@@ -1798,3 +1798,138 @@ fn create_skill(codex_home: PathBuf, name: &str, description: &str) {
+         /*sandbox*/ None,
+@@ -1829,3 +1829,138 @@ fn create_skill(codex_home: PathBuf, name: &str, description: &str) {
      let content = format!("---\nname: {name}\ndescription: {description}\n---\n\n# Body\n");
      fs::write(skill_dir.join("SKILL.md"), content).unwrap();
  }
@@ -430,26 +405,26 @@ index 354c5d21a580421202d0c1299fd160c2f5a8c988..ba6b947a843530347a6caccf340a0f31
 +            let filesystem = environment.environment().get_filesystem();
 +            for remaining in 0..=config.project_doc_max_bytes {
 +                let mut live_warnings = Vec::new();
-+                let live = read_agents_md(
++                let live = super::read_agents_md(
 +                    &config,
 +                    InstructionFiles::Live(filesystem.as_ref()),
-+                    "remote",
-+                    environment.cwd(),
++                    &environment.selection,
 +                    remaining,
 +                    None,
 +                    &mut live_warnings,
++                    &mut None,
 +                )
 +                .await
 +                .unwrap();
 +                let mut cached_warnings = Vec::new();
-+                let cached = read_agents_md(
++                let cached = super::read_agents_md(
 +                    &config,
 +                    InstructionFiles::Cached(&discovered),
-+                    "remote",
-+                    environment.cwd(),
++                    &environment.selection,
 +                    remaining,
 +                    None,
 +                    &mut cached_warnings,
++                    &mut None,
 +                )
 +                .await
 +                .unwrap();
@@ -931,10 +906,10 @@ index c096d3ae13b04bae0e5a9281889b258888f5dd12..91fa1ce377eb4fab73b0d66c8ea4667f
              environment.has_same_workspace(selection)
                  && (!inherited || matches!(environment.config, EnvironmentConfigState::Pending))
 diff --git a/codex-rs/core/src/session/session.rs b/codex-rs/core/src/session/session.rs
-index 1b31dbd730e627874d9b3ad6ae474507d951d37e..55b87d83a2d9ebab110ef2780e776bc58b26dab1 100644
+index c3d0146bb3a3b5163e5fa36a0997a7b73e6daf49..7c0cdeeba939e9ae177bb690d863cd9c44122096 100644
 --- a/codex-rs/core/src/session/session.rs
 +++ b/codex-rs/core/src/session/session.rs
-@@ -477,6 +477,10 @@ impl SessionConfiguration {
+@@ -478,6 +478,10 @@ impl SessionConfiguration {
          if let Some(environments) = &updates.environments {
              next_configuration.legacy_fallback_cwd = environments.legacy_fallback_cwd.clone();
              next_configuration.environments = environments.environments.clone();
@@ -945,7 +920,7 @@ index 1b31dbd730e627874d9b3ad6ae474507d951d37e..55b87d83a2d9ebab110ef2780e776bc5
          }
          let cwd_changed = next_configuration.legacy_fallback_cwd != current_cwd;
          if let Some(runtime_workspace_roots) = &updates.runtime_workspace_roots {
-@@ -1194,6 +1198,30 @@ impl Session {
+@@ -1210,6 +1214,30 @@ impl Session {
          let prevent_root_enrollment = thread_extension_init
              .remove::<crate::agent::helper_daybreak::PreventRootEnrollment>()
              .is_some();
@@ -976,7 +951,7 @@ index 1b31dbd730e627874d9b3ad6ae474507d951d37e..55b87d83a2d9ebab110ef2780e776bc5
          let mcp_thread_init = thread_extension_init.clone();
          let thread_extension_data = codex_extension_api::ExtensionData::new_with_init(
              thread_id.to_string(),
-@@ -1714,25 +1742,30 @@ impl Session {
+@@ -1730,25 +1758,30 @@ impl Session {
              let executor_discovery = (!skip_executor_capability_discovery
                  && config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2))
              .then(|| thread_extension_data.get_or_init(super::ExecutorDiscovery::default));
@@ -1020,16 +995,23 @@ index 1b31dbd730e627874d9b3ad6ae474507d951d37e..55b87d83a2d9ebab110ef2780e776bc5
              // Keep discovery's future out of the large embedded startup/resume frame.
              let plugin_skill_warmup = Box::pin(warm_plugins_and_skills_for_session_init(
                  Arc::clone(&config),
-@@ -1763,7 +1796,8 @@ impl Session {
-                 plugin_skill_warmup,
-                 thread_name_lookup,
-             );
--            let (agents_md_result, instruction_warnings) = instruction_refresh;
-+            let (agents_md_result, mut instruction_warnings) = instruction_refresh;
+@@ -1775,7 +1808,7 @@ impl Session {
+                 otel.name = "session_init.thread_name_lookup",
+             ));
+             // A stalled instruction read can also block skill discovery on the same executor.
+-            let (instruction_warnings, plugin_skill_errors, thread_name) = tokio::try_join!(
++            let (mut instruction_warnings, plugin_skill_errors, thread_name) = tokio::try_join!(
+                 // TODO(anp): Present AGENTS.md discovery errors more clearly to the user.
+                 agents_md_manager
+                     .refresh(config.as_ref(), &resolved_environments)
+@@ -1783,6 +1816,7 @@ impl Session {
+                 plugin_skill_warmup.map(Ok),
+                 thread_name_lookup.map(Ok),
+             )?;
 +            instruction_warnings.extend(admitted.warnings);
-             // TODO(anp): Present AGENTS.md discovery errors more clearly to the user.
-             agents_md_result?;
              post_session_configured_events.extend(instruction_warnings.into_iter().map(
+                 |message| Event {
+                     id: INITIAL_SUBMIT_ID.to_owned(),
 diff --git a/codex-rs/core/src/session/environment.rs b/codex-rs/core/src/session/environment.rs
 index 21c5844f9f5d53dcdb88c438a22628d4247e5be4..1796f135be34e230587b85711d93c019688eb797 100644
 --- a/codex-rs/core/src/session/environment.rs
