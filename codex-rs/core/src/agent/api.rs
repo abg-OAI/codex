@@ -139,8 +139,8 @@ pub trait AgentControl: Send + Sync {
     fn record_usage(&self, usage: Option<TokenUsage>, hook_units: f64)
     -> BoxFuture<'_, Result<()>>;
 
-    /// Report completion activity and deliver results according to the worker's version.
-    /// V3 workers send successful results explicitly. Local delivery is best effort.
+    /// Report completion activity and deliver the worker's terminal outcome.
+    /// Local named workers use their chosen successful-result delivery mode.
     fn turn_finished<'a>(
         &'a self,
         outcome: AgentTurnOutcome,
@@ -257,6 +257,8 @@ pub struct AgentTurnOutcome {
     pub status: AgentStatus,
     /// Typed reason used to choose guidance in the parent notification.
     pub error_info: Option<CodexErrorInfo>,
+    /// Controls whether a successful terminal result starts an idle parent turn.
+    pub completion_delivery_mode: MessageDeliveryMode,
 }
 
 /// Settings shared by the tree. A service tier of `None` restores the default tier.

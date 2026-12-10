@@ -1,5 +1,7 @@
 mod admission;
 mod compact;
+#[cfg(test)]
+pub(crate) mod completion_test_support;
 mod lifecycle;
 mod regular;
 mod review;
@@ -100,6 +102,12 @@ pub(crate) enum InterruptedTurnHistoryMarker {
     Disabled,
     ContextualUser,
     Developer,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PendingWorkAfterAbort {
+    Restart,
+    Shutdown,
 }
 
 impl InterruptedTurnHistoryMarker {
@@ -297,6 +305,9 @@ where
     }
 }
 
+/// Number of queued messages delivered before the task's original submission.
+pub(crate) struct InitialMailboxPrefix(pub(crate) usize);
+
 impl Session {
     pub async fn spawn_task<T: SessionTask>(
         self: &Arc<Self>,
@@ -405,15 +416,34 @@ impl Session {
         };
         debug_assert!(turn.task.is_none());
         // Keep mail in its queue until a task owns it. Suspension can save it if it wins this lock.
-        let (pending_items, _) = self.input_queue.drain_mailbox_input_items().await;
+        let mut initial_mail = if task_kind == TaskKind::Regular && !input.is_empty() {
+            self.input_queue
+                .drain_queue_only_mailbox_input_items()
+                .await
+        } else {
+            Vec::new()
+        };
+        let (pending_items, _) = self
+            .input_queue
+            .drain_mailbox_input_items_for_turn_state(turn_state.as_ref())
+            .await;
         // A follow-up can carry injections from a previous turn. Claim their IDs before admission.
-        for input in &pending_items {
+        for input in initial_mail.iter().chain(&pending_items) {
             if let TurnInput::ResponseItem(item) = input
                 && let Some(id) = item.item.id()
             {
                 turn.injected_mail_ids.insert(id.clone());
             }
         }
+        let input = if initial_mail.is_empty() {
+            input
+        } else {
+            turn_context
+                .extension_data
+                .insert(InitialMailboxPrefix(initial_mail.len()));
+            initial_mail.extend(input);
+            initial_mail
+        };
         self.input_queue
             .extend_pending_input_for_turn_state(&turn_state, pending_items)
             .await;
@@ -450,6 +480,12 @@ impl Session {
         };
         // Native admission is synchronous, including unrestricted turns that have no guard.
         turn.admitted = host_admission.is_none();
+        let ancestor_turn_retention_guard = crate::saffron::subagent_completion::retain_ancestors(
+            self,
+            turn_context.multi_agent_version,
+            &turn_context.session_source,
+            self.thread_id,
+        );
         let done_clone = Arc::clone(&done);
         let session = Arc::clone(self);
         let ctx = Arc::clone(&turn_context);
@@ -572,9 +608,10 @@ impl Session {
             },
             cancellation_token,
             turn_context: Arc::clone(&turn_context),
-            _agent_execution_guard: agent_execution_guard,
+            agent_execution_guard,
             slot_released: self.track_worker_slot(),
             outcome_handoff,
+            ancestor_turn_retention_guard,
             _diagnostics_guard: ACTIVE_TURNS.track(),
             _timer: timer,
         };
@@ -707,7 +744,11 @@ impl Session {
         async move {
             let had_active_turn = turn.is_some();
             session
-                .abort_taken_tasks(turn, TurnAbortReason::Interrupted)
+                .abort_taken_tasks(
+                    turn,
+                    TurnAbortReason::Interrupted,
+                    PendingWorkAfterAbort::Restart,
+                )
                 .await;
             if !had_active_turn {
                 session.cancel_mcp_startup();
@@ -716,14 +757,33 @@ impl Session {
     }
 
     pub async fn abort_all_tasks(self: &Arc<Self>, reason: TurnAbortReason) {
+        self.abort_all_tasks_with_pending_work(reason, PendingWorkAfterAbort::Restart)
+            .await;
+    }
+
+    /// Aborts the active turn without starting a successor while shutdown saves pending input.
+    pub(crate) async fn abort_all_tasks_for_shutdown(self: &Arc<Self>) {
+        self.abort_all_tasks_with_pending_work(
+            TurnAbortReason::Interrupted,
+            PendingWorkAfterAbort::Shutdown,
+        )
+        .await;
+    }
+
+    async fn abort_all_tasks_with_pending_work(
+        self: &Arc<Self>,
+        reason: TurnAbortReason,
+        pending_work: PendingWorkAfterAbort,
+    ) {
         let active = self.take_active_turn(self.active_turn.lock().await, &reason);
-        self.abort_taken_tasks(active, reason).await;
+        self.abort_taken_tasks(active, reason, pending_work).await;
     }
 
     async fn abort_taken_tasks(
         self: &Arc<Self>,
         active: Option<ActiveTurn>,
         reason: TurnAbortReason,
+        pending_work: PendingWorkAfterAbort,
     ) {
         let mut aborted_turn = false;
         let mut active_turn_to_clear = None;
@@ -751,7 +811,10 @@ impl Session {
             // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
             self.input_queue.clear_pending(&active_turn).await;
         }
-        if reason == TurnAbortReason::Interrupted && aborted_turn {
+        if pending_work == PendingWorkAfterAbort::Restart
+            && reason == TurnAbortReason::Interrupted
+            && aborted_turn
+        {
             self.maybe_start_turn_for_pending_work().await;
         }
     }
@@ -879,6 +942,8 @@ impl Session {
             outcome_handoff,
             slot_released,
             sampling_interrupted,
+            agent_execution_guard,
+            ancestor_turn_retention_guard,
         ) = {
             let mut active = self.active_turn.lock().await;
             let active_turn = active.as_mut()?;
@@ -903,12 +968,14 @@ impl Session {
             let initial_input = turn_context.take_initial_input();
             (
                 Arc::clone(&active_turn.turn_state),
-                (task._agent_execution_guard.is_none() && initial_input.is_some())
+                (task.agent_execution_guard.is_none() && initial_input.is_some())
                     .then_some(task.task),
                 initial_input,
                 task.outcome_handoff,
                 task.slot_released,
                 sampling_interrupted,
+                task.agent_execution_guard,
+                task.ancestor_turn_retention_guard,
             )
         };
         turn_context
@@ -1166,12 +1233,14 @@ impl Session {
         }
 
         let cleared_active_turn = self.clear_taskless_turn(&turn_state).await;
+        drop(agent_execution_guard);
         drop(slot_released);
         if saved_guardian_completion {
             // The parent can request another review as soon as it receives this event.
             self.send_event(turn_context.as_ref(), event).await;
         }
         drop(outcome_handoff);
+        drop(ancestor_turn_retention_guard);
         // A parent interrupt must not let an idle contributor restart the child.
         if cleared_active_turn && !sampling_interrupted {
             self.emit_thread_idle_lifecycle_if_idle(idle_cause).await;

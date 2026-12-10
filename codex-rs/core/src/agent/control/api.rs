@@ -338,10 +338,10 @@ impl AgentControl for LocalAgentControl {
     fn turn_finished<'a>(
         &'a self,
         outcome: AgentTurnOutcome,
-        version: MultiAgentVersion,
+        _version: MultiAgentVersion,
         trace: &'a ThreadTraceContext,
     ) -> BoxFuture<'a, ()> {
-        Box::pin(self.notify_parent_of_terminal_turn(outcome, version, trace))
+        Box::pin(self.notify_parent_of_terminal_turn(outcome, trace))
     }
 
     fn service_tier(&self) -> Option<String> {

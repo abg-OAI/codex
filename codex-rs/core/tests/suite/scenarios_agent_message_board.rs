@@ -278,15 +278,36 @@ async fn board_is_shared_with_children_and_queues_idle_notices(
     .await;
     root.submit_turn("Create the design channel and subscribe.")
         .await?;
+    let defer_result = |call_id| {
+        ev_function_call_with_namespace(
+            call_id,
+            "saffron",
+            "set_completion_delivery",
+            r#"{"delivery":"defer_to_parent"}"#,
+        )
+    };
+    responses::mount_sse_once(
+        &server,
+        tool(
+            "spawn-worker",
+            "spawn_agent",
+            json!({"task_name":"worker","message":"Say ready.","fork_turns":"none"}),
+        ),
+    )
+    .await;
+    responses::mount_sse_once_match(
+        &server,
+        wiremock::matchers::header("thread-id", root.session_configured.thread_id.to_string()),
+        done(),
+    )
+    .await;
     responses::mount_sse_sequence(
         &server,
         vec![
-            tool(
-                "spawn-worker",
-                "spawn_agent",
-                json!({"task_name":"worker","message":"Say ready.","fork_turns":"none"}),
-            ),
-            done(),
+            sse(vec![
+                defer_result("defer-ready"),
+                ev_completed("defer-ready-response"),
+            ]),
             done(),
         ],
     )
@@ -312,11 +333,16 @@ async fn board_is_shared_with_children_and_queues_idle_notices(
                 call("stop_agent", r#"{"target":"/root/worker"}"#),
                 ev_completed("report-and-stop"),
             ]),
-            tool(
-                "worker-post",
-                "post",
-                json!({"channel_name":"design","text":"Worker's durable decision."}),
-            ),
+            sse(vec![
+                ev_function_call_with_namespace(
+                    "worker-post",
+                    "collaboration",
+                    "post",
+                    r#"{"channel_name":"design","text":"Worker's durable decision."}"#,
+                ),
+                defer_result("defer-post"),
+                ev_completed("worker-post"),
+            ]),
             done(),
         ],
     )
