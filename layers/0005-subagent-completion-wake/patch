@@ -2124,7 +2124,7 @@ index 75cffe6d5781afefddde6b64ae9194a772a47cd8..b5ddf11e0e2ec6a130be15897ab0231b
              &input,
              &pending_input,
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254d758cd8c 100644
+index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51a63c3e4a 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
 @@ -1,5 +1,7 @@
@@ -2158,37 +2158,44 @@ index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254
  impl Session {
      pub async fn spawn_task<T: SessionTask>(
          self: &Arc<Self>,
-@@ -403,8 +414,28 @@ impl Session {
-             };
+@@ -405,15 +416,34 @@ impl Session {
          };
          debug_assert!(turn.task.is_none());
-+        let input = if task_kind == TaskKind::Regular && !input.is_empty() {
-+            let mut mail = self
-+                .input_queue
-+                .drain_queue_only_mailbox_input_items()
-+                .await;
-+            if !mail.is_empty() {
-+                turn_context
-+                    .extension_data
-+                    .insert(InitialMailboxPrefix(mail.len()));
-+                mail.extend(input);
-+                mail
-+            } else {
-+                input
-+            }
-+        } else {
-+            input
-+        };
          // Keep mail in its queue until a task owns it. Suspension can save it if it wins this lock.
 -        let (pending_items, _) = self.input_queue.drain_mailbox_input_items().await;
++        let mut initial_mail = if task_kind == TaskKind::Regular && !input.is_empty() {
++            self.input_queue
++                .drain_queue_only_mailbox_input_items()
++                .await
++        } else {
++            Vec::new()
++        };
 +        let (pending_items, _) = self
 +            .input_queue
 +            .drain_mailbox_input_items_for_turn_state(turn_state.as_ref())
 +            .await;
+         // A follow-up can carry injections from a previous turn. Claim their IDs before admission.
+-        for input in &pending_items {
++        for input in initial_mail.iter().chain(&pending_items) {
+             if let TurnInput::ResponseItem(item) = input
+                 && let Some(id) = item.item.id()
+             {
+                 turn.injected_mail_ids.insert(id.clone());
+             }
+         }
++        let input = if initial_mail.is_empty() {
++            input
++        } else {
++            turn_context
++                .extension_data
++                .insert(InitialMailboxPrefix(initial_mail.len()));
++            initial_mail.extend(input);
++            initial_mail
++        };
          self.input_queue
              .extend_pending_input_for_turn_state(&turn_state, pending_items)
              .await;
-@@ -440,6 +471,12 @@ impl Session {
+@@ -450,6 +480,12 @@ impl Session {
          };
          // Native admission is synchronous, including unrestricted turns that have no guard.
          turn.admitted = host_admission.is_none();
@@ -2201,7 +2208,7 @@ index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254
          let done_clone = Arc::clone(&done);
          let session = Arc::clone(self);
          let ctx = Arc::clone(&turn_context);
-@@ -559,9 +596,10 @@ impl Session {
+@@ -572,9 +608,10 @@ impl Session {
              },
              cancellation_token,
              turn_context: Arc::clone(&turn_context),
@@ -2213,7 +2220,7 @@ index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254
              _diagnostics_guard: ACTIVE_TURNS.track(),
              _timer: timer,
          };
-@@ -693,7 +731,11 @@ impl Session {
+@@ -707,7 +744,11 @@ impl Session {
          async move {
              let had_active_turn = turn.is_some();
              session
@@ -2226,7 +2233,7 @@ index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254
                  .await;
              if !had_active_turn {
                  session.cancel_mcp_startup();
-@@ -702,14 +744,33 @@ impl Session {
+@@ -716,14 +757,33 @@ impl Session {
      }
  
      pub async fn abort_all_tasks(self: &Arc<Self>, reason: TurnAbortReason) {
@@ -2261,7 +2268,7 @@ index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254
      ) {
          let mut aborted_turn = false;
          let mut active_turn_to_clear = None;
-@@ -736,7 +797,10 @@ impl Session {
+@@ -751,7 +811,10 @@ impl Session {
              // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
              self.input_queue.clear_pending(&active_turn).await;
          }
@@ -2273,7 +2280,7 @@ index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254
              self.maybe_start_turn_for_pending_work().await;
          }
      }
-@@ -850,6 +914,8 @@ impl Session {
+@@ -879,6 +942,8 @@ impl Session {
              outcome_handoff,
              slot_released,
              sampling_interrupted,
@@ -2282,7 +2289,7 @@ index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254
          ) = {
              let mut active = self.active_turn.lock().await;
              let active_turn = active.as_mut()?;
-@@ -874,12 +940,14 @@ impl Session {
+@@ -903,12 +968,14 @@ impl Session {
              let initial_input = turn_context.take_initial_input();
              (
                  Arc::clone(&active_turn.turn_state),
@@ -2298,7 +2305,7 @@ index e10f53f72e0ca00921bcc9ed03cbfc5e0445adcd..2a457cc0184fa303f8e7dd2914e2a254
              )
          };
          turn_context
-@@ -1134,12 +1202,14 @@ impl Session {
+@@ -1166,12 +1233,14 @@ impl Session {
          }
 
          let cleared_active_turn = self.clear_taskless_turn(&turn_state).await;
