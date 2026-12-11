@@ -30,7 +30,9 @@ pub(in crate::local) async fn first_user_preview(
     prefix: &RolloutLineage,
 ) -> ThreadStoreResult<Option<String>> {
     let pool = store.thread_history_db().await?;
+    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
     for segment in prefix.for_history_page().await?.segments() {
+        super::projected_items::ensure(store, segment).await?;
         let mut messages = sqlx::query_scalar::<_, String>(
             r#"SELECT item_json FROM thread_items
                WHERE thread_id = ?1 AND rollout_ordinal >= ?2 AND rollout_ordinal < ?3

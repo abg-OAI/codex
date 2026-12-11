@@ -14,6 +14,7 @@ pub(super) async fn load(
     lineage: &mut LineageWalk<'_>,
     turn: &StoredTurnRow,
 ) -> ThreadStoreResult<Vec<StoredThreadItem>> {
+    let store = lineage.store();
     let mut user = None;
     let mut final_answer = None;
     let mut unphased_answer = None;
@@ -24,6 +25,7 @@ pub(super) async fn load(
         if start > turn.position.rollout_ordinal {
             continue;
         }
+        super::projected_items::ensure_for_turn(store, segment, Some(&turn.turn_id)).await?;
         let end = segment
             .end_ordinal()
             .map(|n| sqlite_integer(n, "rollout ordinal"))

@@ -137,6 +137,7 @@ pub(in crate::local) async fn list_turns(
     .await?;
     validate_page_size(params.page_size)?;
     let pool = store.thread_history_db().await?;
+    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
     let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
     let page_options = TurnReadOptions {
         include_sources: options.include_sources
@@ -237,6 +238,7 @@ pub(in crate::local) async fn list_items(
     }
     validate_page_size(params.page_size)?;
     let pool = store.thread_history_db().await?;
+    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
     let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
     let page = page_item_rows(pool, &mut lineage, &params).await?;
 
@@ -329,6 +331,7 @@ async fn load_inherited_summary_items(
     lineage: &mut LineageWalk<'_>,
     turn: &StoredTurnRow,
 ) -> ThreadStoreResult<Vec<StoredThreadItem>> {
+    let store = lineage.store();
     let lineage = lineage.resolve_all().await?;
     let source = find_turn(pool, lineage.iter().rev(), turn.turn_id.as_str()).await?;
     let Some(segment) = lineage
@@ -337,6 +340,7 @@ async fn load_inherited_summary_items(
     else {
         return Ok(Vec::new());
     };
+    super::projected_items::ensure(store, segment).await?;
     let start_ordinal = sqlite_integer(segment.start_ordinal(), "rollout ordinal")?;
     let end_ordinal = segment
         .end_ordinal()
