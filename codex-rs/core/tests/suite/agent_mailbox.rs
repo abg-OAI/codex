@@ -13,6 +13,7 @@ use codex_protocol::protocol::AgentStatus;
 use codex_protocol::protocol::HookEventName;
 use codex_protocol::protocol::MultiAgentVersion;
 use codex_protocol::protocol::Op;
+use codex_protocol::protocol::ThreadHistoryMode;
 use codex_protocol::protocol::TurnAbortReason;
 use core_test_support::ThreadIdle;
 use core_test_support::streaming_sse::StreamingSseChunk;
@@ -195,6 +196,7 @@ fn one_worker_slot(
     extensions: ExtensionRegistryBuilder<Config>,
 ) -> core_test_support::test_codex::TestCodexBuilder {
     test_codex()
+        .with_history_mode(ThreadHistoryMode::Paginated)
         .with_extensions(Arc::new(extensions.build()))
         .with_model_info_override("gpt-5.6-sol", |model| {
             model.multi_agent_version = Some(MultiAgentVersion::V3);
