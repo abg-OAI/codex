@@ -1166,10 +1166,10 @@ index 40b9fad8c39b576f249322423106576bf3df1d1e..5061cc0aecb8aa8cef2a182eeec44733
          || sess.features.enabled(Feature::WakeOnAgentMessages)
          || sess.has_outstanding_durable_sleep()
 diff --git a/codex-rs/core/src/session/mod.rs b/codex-rs/core/src/session/mod.rs
-index 8852fc7ed45b984d61b30dc06e29038be279981d..bf424698a2f965975834f747584cf21f60ad6cc5 100644
+index 24cf841704a53d16b4c489d77c044106089c0c5e..3ff84bea6f6cb28a680c3de948b4a75982d14c72 100644
 --- a/codex-rs/core/src/session/mod.rs
 +++ b/codex-rs/core/src/session/mod.rs
-@@ -2690,6 +2690,7 @@ impl Session {
+@@ -2848,6 +2848,7 @@ impl Session {
 
      /// Record a terminal CodexErr before the app-server completion notification is reduced.
      pub(crate) fn track_turn_codex_error(&self, turn_context: &TurnContext, error: &CodexErr) {
@@ -1177,8 +1177,8 @@ index 8852fc7ed45b984d61b30dc06e29038be279981d..bf424698a2f965975834f747584cf21f
          self.services
              .analytics_events_client
              .track_turn_codex_error(TurnCodexErrorFact::from_codex_err(
-@@ -2884,6 +2885,9 @@ impl Session {
-         if !is_final(&status) {
+@@ -3078,6 +3079,9 @@ impl Session {
+         {
              return;
          }
 +        if crate::saffron::goal_supervisor::is_helper_source(&turn_context.session_source) {

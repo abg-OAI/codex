@@ -1,8 +1,8 @@
 diff --git a/codex-rs/app-server/src/request_processors/thread_processor.rs b/codex-rs/app-server/src/request_processors/thread_processor.rs
-index 2234be06e23294463e206d3afc92c8c08545afe8..b1013c604f2c6c04e81d5048c91ce8e370a0eb74 100644
+index f1e396dfc750d7f7c940e000909cb91d6892b391..f3db0726f3ad2b0dffc12e3c2aeef8182df11896 100644
 --- a/codex-rs/app-server/src/request_processors/thread_processor.rs
 +++ b/codex-rs/app-server/src/request_processors/thread_processor.rs
-@@ -3726,9 +3726,11 @@ impl ThreadRequestProcessor {
+@@ -3805,9 +3805,11 @@ impl ThreadRequestProcessor {
              .await;
              let mut turn = stored_turn_to_api_turn(turn, items_view)?;
              if matches!(items_view, TurnItemsView::Full) {
@@ -17,7 +17,7 @@ index 2234be06e23294463e206d3afc92c8c08545afe8..b1013c604f2c6c04e81d5048c91ce8e3
              }
              turns.push(ThreadTurnsListTurn { turn, metadata });
          }
-@@ -3754,20 +3756,20 @@ impl ThreadRequestProcessor {
+@@ -3836,20 +3838,20 @@ impl ThreadRequestProcessor {
  
      // Older clients still request `itemsView: "full"` from turn pages. Keep this
      // app-server-only hydration path until those clients use `thread/items/list`.
@@ -43,7 +43,7 @@ index 2234be06e23294463e206d3afc92c8c08545afe8..b1013c604f2c6c04e81d5048c91ce8e3
                      include_archived: true,
                      position: cursor.clone().map(StoreListItemsPosition::Cursor),
                      page_size: THREAD_ITEMS_MAX_LIMIT,
-@@ -3779,14 +3781,14 @@ impl ThreadRequestProcessor {
+@@ -3861,14 +3863,14 @@ impl ThreadRequestProcessor {
                  .await
                  .map_err(paginated_history_list_error)?;
              for item in &page.items {
@@ -61,12 +61,12 @@ index 2234be06e23294463e206d3afc92c8c08545afe8..b1013c604f2c6c04e81d5048c91ce8e3
                  )));
              }
              cursor = Some(next_cursor);
-@@ -3808,13 +3810,13 @@ impl ThreadRequestProcessor {
+@@ -3890,13 +3892,13 @@ impl ThreadRequestProcessor {
                      cursor.clone(),
                      Some(THREAD_TURNS_MAX_LIMIT as u32),
                      Some(SortDirection::Asc),
--                    Some(TurnItemsView::Full),
-+                    Some(TurnItemsView::NotLoaded),
+-                    TurnItemsView::Full,
++                    TurnItemsView::NotLoaded,
                      /*experimental_api_enabled*/ false,
                  )
                  .await?;
@@ -77,7 +77,7 @@ index 2234be06e23294463e206d3afc92c8c08545afe8..b1013c604f2c6c04e81d5048c91ce8e3
              };
              if cursor.as_ref() == Some(&next_cursor) {
                  return Err(internal_error(format!(
-@@ -3823,6 +3825,23 @@ impl ThreadRequestProcessor {
+@@ -3905,6 +3907,23 @@ impl ThreadRequestProcessor {
              }
              cursor = Some(next_cursor);
          }
@@ -102,12 +102,12 @@ index 2234be06e23294463e206d3afc92c8c08545afe8..b1013c604f2c6c04e81d5048c91ce8e3
  
      async fn paginated_resume_initial_turns_page(
 diff --git a/codex-rs/thread-store/src/local/thread_history/read_tests.rs b/codex-rs/thread-store/src/local/thread_history/read_tests.rs
-index b01646791fd422f3abd9fdb9c4853ea126a4091d..ae660c3690bbc5119a2e2ba73be1a6e678d6aa4f 100644
+index b814ed177338c85685cbe9b29de99966c19b1d94..2e34a789ee2ae80af3eb494278de6763fee51be7 100644
 --- a/codex-rs/thread-store/src/local/thread_history/read_tests.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/read_tests.rs
-@@ -31,6 +31,59 @@ use crate::StoredTurnError;
- use crate::StoredTurnStatus;
- use crate::local::test_support::test_config;
+@@ -47,6 +47,59 @@ async fn assert_history_head_matches_pages(
+     history_head
+ }
 
 +#[tokio::test]
 +async fn oldest_first_cursor_pages_across_1024_rollouts() {
@@ -163,8 +163,8 @@ index b01646791fd422f3abd9fdb9c4853ea126a4091d..ae660c3690bbc5119a2e2ba73be1a6e6
 +}
 +
  #[tokio::test]
- async fn newest_indexed_pages_do_not_read_unused_ancestors() {
-     let (home, store, child_id) = store_with_mode(ThreadHistoryMode::Paginated).await;
+ async fn read_history_head_tracks_turn_and_item_cursors_independently() {
+     let (home, store, thread_id) = store_with_mode(ThreadHistoryMode::Paginated).await;
 diff --git a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
 index 1a0163eb06b766ddc59600275c215a54301e6e46..0f5e1d8eaf4c86e057591f6b051bc2afb591c0ea 100644
 --- a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs

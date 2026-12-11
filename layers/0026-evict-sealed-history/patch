@@ -607,18 +607,18 @@ index 5836a44c0fbcf6116880791ea2cc77c30c9d7746..b4007581b0269f8bc86320f39a39424d
          let next_rollout_ordinal = if Some(segment_index) == cursor_segment {
              cursor
 diff --git a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
-index 0f5e1d8eaf4c86e057591f6b051bc2afb591c0ea..43bc2dc39c46bdd92e91d4da199d9fabc121f902 100644
+index 5dc43ee450f27f1b5bc8dac80cd5fb51ed925324..09de56f3395310af8950c84f7a4af5b9db15e6cc 100644
 --- a/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/segment_paging.rs
-@@ -90,6 +90,7 @@ pub(super) async fn page_turn_rows(
+@@ -168,6 +168,7 @@ pub(super) async fn page_turn_rows(
      params: &ListTurnsParams,
      options: TurnReadOptions<'_>,
- ) -> ThreadStoreResult<SegmentPage<StoredTurnRow>> {
+ ) -> ThreadStoreResult<(SegmentPage<StoredTurnRow>, Option<String>)> {
 +    let store = lineage.store();
      let TurnReadOptions {
          include_sources: include_metadata,
          turn_id,
-@@ -111,6 +112,9 @@ pub(super) async fn page_turn_rows(
+@@ -190,6 +191,9 @@ pub(super) async fn page_turn_rows(
              break;
          };
          let segment = range.segment;
@@ -628,7 +628,7 @@ index 0f5e1d8eaf4c86e057591f6b051bc2afb591c0ea..43bc2dc39c46bdd92e91d4da199d9fab
          let remaining = remaining_limit(page_size, rows.len())?;
          let mut query = QueryBuilder::<Sqlite>::new("");
          if matches!(items_view, StoredTurnItemsView::Summary) {
-@@ -286,6 +290,7 @@ pub(super) async fn page_item_rows(
+@@ -381,6 +385,7 @@ pub(super) async fn page_item_rows(
      lineage: &mut LineageWalk<'_>,
      params: &ListItemsParams,
  ) -> ThreadStoreResult<SegmentPage<StoredThreadItemRow>> {
@@ -636,7 +636,7 @@ index 0f5e1d8eaf4c86e057591f6b051bc2afb591c0ea..43bc2dc39c46bdd92e91d4da199d9fab
      let (cursor, anchor_item_id) = match params.position.as_ref() {
          Some(ListItemsPosition::Cursor(cursor)) => (Some(cursor.as_str()), None),
          Some(ListItemsPosition::ItemAnchor { item_id }) => (None, Some(item_id.as_str())),
-@@ -337,6 +342,8 @@ pub(super) async fn page_item_rows(
+@@ -432,6 +437,8 @@ pub(super) async fn page_item_rows(
          }
          let mut anchor = None;
          for segment in lineage.resolve_all().await?.iter().rev() {
@@ -645,7 +645,7 @@ index 0f5e1d8eaf4c86e057591f6b051bc2afb591c0ea..43bc2dc39c46bdd92e91d4da199d9fab
              let mut query = QueryBuilder::<Sqlite>::new(
                  "SELECT rollout_ordinal FROM thread_items WHERE thread_id = ",
              );
-@@ -376,6 +383,7 @@ pub(super) async fn page_item_rows(
+@@ -471,6 +478,7 @@ pub(super) async fn page_item_rows(
              break;
          };
          let segment = range.segment;
@@ -653,7 +653,7 @@ index 0f5e1d8eaf4c86e057591f6b051bc2afb591c0ea..43bc2dc39c46bdd92e91d4da199d9fab
          let remaining = remaining_limit(params.page_size, rows.len())?;
          let mut query = QueryBuilder::<Sqlite>::new(
              r#"
-@@ -441,6 +449,7 @@ async fn page_updated_item_rows(
+@@ -536,6 +544,7 @@ async fn page_updated_item_rows(
      cursor: Option<&str>,
      update_boundary: UpdateOrdinalBoundary,
  ) -> ThreadStoreResult<SegmentPage<StoredThreadItemRow>> {
@@ -661,7 +661,7 @@ index 0f5e1d8eaf4c86e057591f6b051bc2afb591c0ea..43bc2dc39c46bdd92e91d4da199d9fab
      let cursor = parse_cursor(
          cursor,
          params.thread_id,
-@@ -454,6 +463,7 @@ async fn page_updated_item_rows(
+@@ -549,6 +558,7 @@ async fn page_updated_item_rows(
              break;
          };
          let segment = range.segment;
