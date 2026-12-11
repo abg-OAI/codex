@@ -23,18 +23,18 @@ index 5ebfb216210dbfaf37d2cb7b6b6feba84e07d268..e36f2a06ddb88770f5578eba80682cfd
                              // Tool bodies are not sender authorization evidence.
                              TruncationPolicy::Bytes(0),
 diff --git a/codex-rs/core/src/compact.rs b/codex-rs/core/src/compact.rs
-index 907676ee3b4ad63fb742f1a3dec0c3fba67afe1c..5da7637d4509c215618d750f9c0346d7d2f2cefd 100644
+index f81335257eed104510d7c5d957c6fb430c07488f..da218d5d7ba3e50c637b365cc34ad5ae2d8f134b 100644
 --- a/codex-rs/core/src/compact.rs
 +++ b/codex-rs/core/src/compact.rs
-@@ -28,6 +28,7 @@ use crate::responses_metadata::CompactionTurnMetadata;
- use crate::responses_retry::ResponsesStreamRequest;
+@@ -29,6 +29,7 @@ use crate::responses_retry::ResponsesStreamRequest;
  use crate::responses_retry::ResponsesStreamRetryState;
  use crate::responses_retry::handle_response_stream_error;
+ use crate::responses_retry::terminal_error_event;
 +use crate::saffron::compaction_requests::CompactedInput;
  use crate::session::FileAudioDurations;
  use crate::session::RequestEffortUsage;
  use crate::session::session::Session;
-@@ -427,7 +428,11 @@ async fn run_compact_task_inner_impl(
+@@ -428,7 +429,11 @@ async fn run_compact_task_inner_impl(
      };
      let summary_text = format!("{SUMMARY_PREFIX}\n{summary_suffix}");
  
@@ -47,7 +47,7 @@ index 907676ee3b4ad63fb742f1a3dec0c3fba67afe1c..5da7637d4509c215618d750f9c0346d7
      if let Some(summary_item) = new_history.last_mut() {
          // This replacement history skips `record_conversation_items`; only the appended summary
          // belongs to this compaction turn.
-@@ -640,20 +645,43 @@ pub(crate) struct CompactedUserMessage<'a> {
+@@ -641,20 +646,43 @@ pub(crate) struct CompactedUserMessage<'a> {
  }
  
  #[cfg(test)]
@@ -100,7 +100,7 @@ index 907676ee3b4ad63fb742f1a3dec0c3fba67afe1c..5da7637d4509c215618d750f9c0346d7
  }
  
  fn compacted_user_message<'a>(
-@@ -754,9 +782,11 @@ pub(crate) fn insert_initial_context_before_last_real_user_or_summary(
+@@ -755,9 +783,11 @@ pub(crate) fn insert_initial_context_before_last_real_user_or_summary(
      compacted_history
  }
  
@@ -112,7 +112,7 @@ index 907676ee3b4ad63fb742f1a3dec0c3fba67afe1c..5da7637d4509c215618d750f9c0346d7
  ) -> Vec<ResponseItemEnvelope> {
      build_compacted_history_with_limit(
          &ActiveInputContext::from_history(history),
-@@ -764,15 +794,18 @@ pub(crate) fn build_compacted_history(
+@@ -765,15 +795,18 @@ pub(crate) fn build_compacted_history(
          summary_text,
          COMPACT_USER_MESSAGE_MAX_TOKENS,
          &history.file_audio_durations,
@@ -131,7 +131,7 @@ index 907676ee3b4ad63fb742f1a3dec0c3fba67afe1c..5da7637d4509c215618d750f9c0346d7
  ) -> Vec<ResponseItemEnvelope> {
      // An injected user message can qualify under both budgets. Its position
      // identifies the occurrence even if another message has the same client ID.
-@@ -784,10 +817,34 @@ fn build_compacted_history_with_limit(
+@@ -785,10 +818,34 @@ fn build_compacted_history_with_limit(
      );
      if max_tokens > 0 {
          let mut remaining = max_tokens;

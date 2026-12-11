@@ -86,12 +86,12 @@ index 9f85ed0b87bbadfdaf88eaab495bbbe229b215d7..1db92d059c8f5dcb99a607e71b08ef9d
      let handle = std::thread::Builder::new()
          .name(name.to_string())
 diff --git a/codex-rs/app-server/src/request_processors.rs b/codex-rs/app-server/src/request_processors.rs
-index 4b640c0b451ab1419d2348b8064f661ffa16315f..962be6bb0d6a67e4c3e08b7a5b4e42765c79ed53 100644
+index f4d596648df644112c3ef657e4344e01697ad050..d311bd7f1b0173fbf76f1c305bc4e7c565c4167f 100644
 --- a/codex-rs/app-server/src/request_processors.rs
 +++ b/codex-rs/app-server/src/request_processors.rs
-@@ -619,6 +619,30 @@ use crate::thread_state::ThreadStateManager;
- use token_usage_replay::restored_token_usage_turn_id;
- use token_usage_replay::send_thread_token_usage_update_to_connection;
+@@ -618,6 +618,30 @@ fn is_chatgpt_mobile_client(name: &str) -> bool {
+     )
+ }
 
 +/// Repairs a loaded saved thread before callers fall back to stored data.
 +///
