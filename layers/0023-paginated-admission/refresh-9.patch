@@ -52,17 +52,30 @@ index ac32a97d4d3dee9713cb8372614fdf4dafa8baec..85f8552d7ce34f22260394055e01d74c
          .with_extensions(skills_extensions())
          .with_config(configure_scenario_catalog)
 diff --git a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
-index c6928a62aeb00e54512af7fde3502f0a3be84705..d467458d4a98390b8931473bbb127bf33e114b23 100644
+index b835178c29d6ffe28f0d5d109477f1f67b06060f..9e0f5b4160947210787aad2ba4f5251971d9b3cd 100644
 --- a/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
 +++ b/codex-rs/core/tests/suite/snapshots/all__suite__scenarios__config_tools__live_settings_from_code_mode.snap
 @@ -6,8 +6,8 @@ Scenario: One approval changes both settings for this turn and later turns in th
  
  ## Window 1
  -- request 1 (turn) --
--00:additional_tools/developer (3; hash=8ca66568be8108a5):
--        - namespace/functions; hash=9ddca5e8a8f1647a
-+00:additional_tools/developer (3; hash=0fec7b21788bc4cd):
-+        - namespace/functions; hash=4b4474e901273522
+-00:additional_tools/developer (3; hash=201f29b5f1f92e3f):
+-        - namespace/functions; hash=7611e06869d676cc
++00:additional_tools/developer (3; hash=d0a2f6db9e796547):
++        - namespace/functions; hash=54785fcbf2a97b2c
            - custom/exec
            - function/wait
            - function/request_user_input_async
+diff --git a/codex-rs/tui/src/app_server_session/rollout_history_tests.rs b/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
+index 01ed1db3ccb53cd6e6d2fe1c2d4a5b7d55f5a50a..fd3b1b6d50c1e5f354d03345fe2866b12e10daad 100644
+--- a/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
++++ b/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
+@@ -62,7 +62,7 @@ async fn resume_with_saved_server_profile() -> Result<()> {
+         .build()
+         .await?;
+     let thread_id = ThreadId::from_string(
+-        &create_fake_rollout(
++        &create_fake_paginated_rollout(
+             home.path(),
+             "2025-01-05T12-00-00",
+             "2025-01-05T12:00:00Z",

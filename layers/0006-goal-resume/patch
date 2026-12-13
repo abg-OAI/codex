@@ -159,13 +159,13 @@ index f596a1cfc50f69beb495972352d1f17702baebcd..73dba4535b3c2aac8af0f7ee5303d360
  async fn idle_root_goal_runs_hidden_saffron_supervisor() -> Result<()> {
      let server = responses::start_mock_server().await;
 diff --git a/codex-rs/core/src/lib.rs b/codex-rs/core/src/lib.rs
-index bf40b97c0190e7492e108fbc690d361e9e3c19b9..f26f4bb5e398fb139dcf82bfcb172294ac9d245d 100644
+index 2e6fb01eff694015d787947da678b513d67c329b..6fb1d256196c83fc4f4d3d129f79739402fc9233 100644
 --- a/codex-rs/core/src/lib.rs
 +++ b/codex-rs/core/src/lib.rs
-@@ -197,6 +197,14 @@ pub use thread_spawn::ThreadSpawnResult;
- pub(crate) mod web_search;
+@@ -212,6 +212,14 @@ pub(crate) mod web_search;
  pub(crate) mod windows_sandbox_read_grants;
  pub use agent::control::ThreadEvictionOutcome;
+ pub use agent::control::ThreadEvictionPolicy;
 +#[doc(hidden)]
 +pub use saffron::goal_resume::GoalResumeCapability;
 +#[doc(hidden)]

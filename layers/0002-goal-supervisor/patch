@@ -1,12 +1,13 @@
 diff --git a/codex-rs/Cargo.lock b/codex-rs/Cargo.lock
-index 573091edf6a2c1b00495ae3865b8ddddbab210f2..b7df7bd1ededd97babbd46a809cb006c825536c1 100644
+index 6c4b2fec95ca08d05454f55fae18603b5763f339..7cbaa3dd945a68146b2251dc00add3cdb111727f 100644
 --- a/codex-rs/Cargo.lock
 +++ b/codex-rs/Cargo.lock
-@@ -3174,6 +3174,7 @@ dependencies = [
+@@ -3202,6 +3202,8 @@ dependencies = [
   "sha1 0.10.6",
   "shlex",
   "similar",
 + "sqlx",
++ "sqlx-macros",
   "sys-locale",
   "tempfile",
   "test-case",
@@ -87,10 +88,10 @@ index 503c41365f8ea116d8e0ff5540a1c5fe25fe9f76..9b3185230d01d0a555c20054c13f48d8
 
      pub(crate) async fn process_request(
 diff --git a/codex-rs/app-server/src/request_processors/thread_lifecycle.rs b/codex-rs/app-server/src/request_processors/thread_lifecycle.rs
-index f95d09f8cc474c8cbeb412c2c08604e27ac46505..e0a765f5196375b0c8ecf43a3a710b5bd74c21a3 100644
+index bb80c63bf8af60e97fc41a2478bdc32fb3f8bdd3..2ead1bdafeb57f35f9107a7aedd9d35a8b67cfd2 100644
 --- a/codex-rs/app-server/src/request_processors/thread_lifecycle.rs
 +++ b/codex-rs/app-server/src/request_processors/thread_lifecycle.rs
-@@ -620,6 +620,10 @@ async fn start_listener(
+@@ -690,6 +690,10 @@ async fn start_listener(
                          unloading_state.note_thread_activity_observed();
                          continue;
                      }
@@ -98,10 +99,10 @@ index f95d09f8cc474c8cbeb412c2c08604e27ac46505..e0a765f5196375b0c8ecf43a3a710b5b
 +                        unloading_state.note_thread_activity_observed();
 +                        continue;
 +                    }
-                     {
+                     let policy = {
                          let mut pending_thread_unloads = pending_thread_unloads.lock().await;
                          if pending_thread_unloads.contains_key(&conversation_id) {
-@@ -867,6 +871,10 @@ async fn start_listener(
+@@ -909,6 +913,10 @@ async fn start_listener(
      ListenerStartOutcome::Started { attached }
  }
 
@@ -1089,10 +1090,10 @@ index 1d443d3a4d7ed64a144683b1c24429907eca7402..fd5ef095854494a7d1442c4939fabd2c
      }
  }
 diff --git a/codex-rs/core/src/lib.rs b/codex-rs/core/src/lib.rs
-index 80f201023742476386a8a64e8510c73765227367..bf40b97c0190e7492e108fbc690d361e9e3c19b9 100644
+index 74add2101a176752d23269f2f2623d52a1edc4ea..2e6fb01eff694015d787947da678b513d67c329b 100644
 --- a/codex-rs/core/src/lib.rs
 +++ b/codex-rs/core/src/lib.rs
-@@ -152,6 +152,14 @@ pub(crate) use skills::maybe_emit_implicit_skill_invocation;
+@@ -164,6 +164,14 @@ pub(crate) use skills::maybe_emit_implicit_skill_invocation;
  #[cfg(test)]
  pub(crate) use skills::skills_load_input_from_config;
  mod saffron;
@@ -1107,10 +1108,10 @@ index 80f201023742476386a8a64e8510c73765227367..bf40b97c0190e7492e108fbc690d361e
  mod stream_events_utils;
  pub mod test_support;
  mod unified_exec;
-@@ -189,6 +197,9 @@ pub use thread_spawn::ThreadSpawnResult;
- pub(crate) mod web_search;
+@@ -204,6 +212,9 @@ pub(crate) mod web_search;
  pub(crate) mod windows_sandbox_read_grants;
  pub use agent::control::ThreadEvictionOutcome;
+ pub use agent::control::ThreadEvictionPolicy;
 +pub use saffron::goal_scheduler::GoalActivator as SaffronGoalActivator;
 +pub use saffron::goal_scheduler::GoalSchedule as SaffronGoalSchedule;
 +pub use saffron::goal_scheduler::GoalSchedulerHandle as SaffronGoalSchedulerHandle;
@@ -1264,12 +1265,12 @@ index f7e0a028d2dbebb330a07db84e6515293d000d53..2e3c67c0b2f5ebf5f90dbece08461fb3
              client_turn_id: None,
              direct_only_tool_namespaces: start_options.direct_only_tool_namespaces,
 diff --git a/codex-rs/core/src/tools/spec_plan.rs b/codex-rs/core/src/tools/spec_plan.rs
-index 75e7aaee63457407452fcb6c233fceca7bd96e25..aa012e17f47ccf1cdf548f03b9805083d2635e23 100644
+index 7fd822f1b88de98be381bc3d7788069d7e8f43bb..d0086b3b4b25802a3eefff26f61eb8168a3c4fdb 100644
 --- a/codex-rs/core/src/tools/spec_plan.rs
 +++ b/codex-rs/core/src/tools/spec_plan.rs
-@@ -202,6 +202,7 @@ pub(crate) fn build_tool_router(
+@@ -221,6 +221,7 @@ pub(crate) fn build_tool_router(
+         wait_agent_timeouts: wait_agent_timeout_options(turn_context),
      };
-     let mut registry = ToolRegistry::with_tool_policy(Arc::clone(&tool_policy));
      add_core_tool_sources(&context, &mut registry);
 +    saffron::register_tools(session, turn_context, &mut registry);
  
