@@ -567,7 +567,9 @@ async fn exec_command_pre_tool_use_cwd_resolves_selected_environment() {
             .to_string(),
         };
         let handler = ExecCommandHandler::default();
-        invocation.environments = handler.environments_for_input(&invocation).unwrap();
+        invocation.environments = handler.live_environment_resolver().unwrap()(&mut invocation)
+            .await
+            .unwrap();
         assert_eq!(
             handler.pre_tool_use_cwd(&invocation).unwrap(),
             Some(PathUri::parse(expected).unwrap()),
@@ -590,8 +592,8 @@ async fn exec_command_pre_tool_use_cwd_rejects_invalid_environment_and_path() {
         )
         .await;
         let handler = ExecCommandHandler::default();
-        let cwd = handler
-            .environments_for_input(&invocation)
+        let cwd = handler.live_environment_resolver().unwrap()(&mut invocation)
+            .await
             .and_then(|environments| {
                 invocation.environments = environments;
                 handler.pre_tool_use_cwd(&invocation)
