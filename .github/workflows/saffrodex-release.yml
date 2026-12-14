@@ -209,14 +209,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
-            target: aarch64-apple-darwin
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
           - runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-musl
           - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
+            target: aarch64-unknown-linux-musl
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -226,7 +222,6 @@ jobs:
           ref: ${{ needs.materialize.outputs.release_tag }}
 
       - name: Free Linux runner disk space
-        if: ${{ runner.os == 'Linux' }}
         shell: bash
         run: |
           df -h .
@@ -237,13 +232,21 @@ jobs:
             /usr/share/dotnet
           df -h .
 
-      - name: Install Linux build dependencies
-        if: ${{ runner.os == 'Linux' }}
+      - name: Install Zig for the musl C and C++ toolchain
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.14.0
+          use-cache: false
+
+      - name: Install upstream musl build dependencies
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          CODEX_MUSL_RELEASE_LINK_FLAGS: "1"
         run: |
-          set -euo pipefail
-          sudo apt-get update -y
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev
+          bash "${GITHUB_WORKSPACE}/.github/scripts/install-musl-build-tools.sh"
+          echo "AWS_LC_SYS_NO_JITTER_ENTROPY=1" >> "${GITHUB_ENV}"
+          echo "AWS_LC_SYS_NO_JITTER_ENTROPY_${TARGET//-/_}=1" >> "${GITHUB_ENV}"
 
       - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582 # 1.95.0
         with:
@@ -287,20 +290,20 @@ jobs:
         with:
           target: ${{ matrix.target }}
 
+      - name: Verify the sandboxed V8 archive and Rust bindings
+        run: |
+          cargo test --release --target ${{ matrix.target }} \
+            -p codex-v8-poc --features sandbox --lib -- --include-ignored
+
       - name: Cargo build
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ runner.os }}" == "Linux" ]]; then
-            cargo build --jobs 2 --target ${{ matrix.target }} --release --timings \
-              --bin codex --bin codex-code-mode-host
-          else
-            cargo build --target ${{ matrix.target }} --release --timings \
-              --bin codex --bin codex-code-mode-host
-          fi
+          cargo build --jobs 2 --target ${{ matrix.target }} --release --timings \
+            --bin codex --bin codex-code-mode-host
 
       - name: Report Linux build disk usage
-        if: ${{ always() && runner.os == 'Linux' }}
+        if: always()
         shell: bash
         run: df -h .
 
@@ -330,26 +333,6 @@ jobs:
             echo "expected version '${expected}', got '${actual}'" >&2
             exit 1
           }
-
-      - name: Sign and verify macOS code-mode host
-        if: ${{ runner.os == 'macOS' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          host="target/${{ matrix.target }}/release/codex-code-mode-host"
-          entitlements="${GITHUB_WORKSPACE}/.github/scripts/macos-signing/codex-code-mode-host.entitlements.plist"
-          actual=$(mktemp)
-          normalized_actual=$(mktemp)
-          normalized_expected=$(mktemp)
-          trap 'rm -f "$actual" "$normalized_actual" "$normalized_expected"' EXIT
-
-          codesign --force --sign - --identifier codex-code-mode-host \
-            --options runtime --timestamp=none --entitlements "$entitlements" "$host"
-          codesign --verify --strict --verbose=2 "$host"
-          codesign -d --entitlements :- "$host" >"$actual"
-          plutil -convert xml1 -o "$normalized_actual" "$actual"
-          plutil -convert xml1 -o "$normalized_expected" "$entitlements"
-          cmp "$normalized_actual" "$normalized_expected"
 
       - name: Verify code-mode host executes JavaScript
         shell: bash
