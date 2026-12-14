@@ -60,36 +60,6 @@ index a276a69af4bca9d6bc82eed8385a6cba5b374f6e..de58bf0571bc754bed3a2a7e5db887f9
  pub(crate) use stdin_approval::TerminalPermissions;
  pub(crate) use stdin_approval::TerminalSandboxSource;
 
-diff --git a/codex-rs/core/src/unified_exec/process.rs b/codex-rs/core/src/unified_exec/process.rs
-index f9afaaa41d5349e519ca45585bcd05954655dd4d..75c70778c547fc08ee4318f31465b3fb62fc369c 100644
---- a/codex-rs/core/src/unified_exec/process.rs
-+++ b/codex-rs/core/src/unified_exec/process.rs
-@@ -212,6 +212,25 @@ impl UnifiedExecProcess {
-         }
-     }
-
-+    /// Waits for transport-neutral process termination.
-+    ///
-+    /// Exec-server processes report `Exited` before `Closed` when descendants
-+    /// retain inherited output streams. This watches process state rather than
-+    /// the output-closure cancellation token so exit-sensitive callers do not
-+    /// remain blocked on those descendants.
-+    pub(super) async fn wait_for_exit(&self) {
-+        if self.has_exited() {
-+            return;
-+        }
-+
-+        let mut state = self.state_rx.clone();
-+        while state.changed().await.is_ok() {
-+            if state.borrow().has_exited {
-+                return;
-+            }
-+        }
-+    }
-+
-     pub(super) fn exit_code(&self) -> Option<i32> {
-         if self.timed_out() {
-             return Some(124);
 diff --git a/codex-rs/core/src/unified_exec/process_manager.rs b/codex-rs/core/src/unified_exec/process_manager.rs
 index 1b8e339ab4fb27f28a588425c2b1e93261dc39ec..c5f4bb17e3f885d7d9cc79768daa78e698935ba3 100644
 --- a/codex-rs/core/src/unified_exec/process_manager.rs

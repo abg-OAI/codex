@@ -1,15 +1,15 @@
 diff --git a/codex-rs/core/src/agent/control.rs b/codex-rs/core/src/agent/control.rs
-index eba9b601f41b652744c12c44f78f31e1fbe82e11..442d8afd1cde7e70c3b4fb4a58602f5a7014a879 100644
+index a0a6659ca6ccaf9d8f706e64e5f567d940d839c3..c39c6cea8c4703bf209611637defce4fa291273f 100644
 --- a/codex-rs/core/src/agent/control.rs
 +++ b/codex-rs/core/src/agent/control.rs
-@@ -78,6 +78,7 @@ mod interrupt;
+@@ -81,6 +81,7 @@ mod interrupt;
  mod legacy;
  mod mailbox;
  mod residency;
 +mod retirement;
  pub use residency::ThreadEvictionOutcome;
+ pub use residency::ThreadEvictionPolicy;
  mod resume;
- mod root_handoff;
 diff --git a/codex-rs/core/src/agent/control/runtime_context.rs b/codex-rs/core/src/agent/control/runtime_context.rs
 index 0072787dc83593d7c9b15fda05208453ee335163..83b9f074befab8201aaceb3a5ebd53ce897b223c 100644
 --- a/codex-rs/core/src/agent/control/runtime_context.rs

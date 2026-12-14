@@ -554,10 +554,10 @@ index 0372bf0b84c815aed2cb28275992e438e0171e76..3ef627516007b4ebdae46f858bb05768
          startup_prewarm.abort().await;
      }
 diff --git a/codex-rs/core/src/session/mod.rs b/codex-rs/core/src/session/mod.rs
-index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f4626cd9599 100644
+index 6854b6c98f530a5d071836f620ecd35e3e7011c1..fdb70aad07c133ebbb1d1fee53e0669adf24cf8a 100644
 --- a/codex-rs/core/src/session/mod.rs
 +++ b/codex-rs/core/src/session/mod.rs
-@@ -288,6 +288,7 @@ mod mcp_runtime;
+@@ -289,6 +289,7 @@ mod mcp_runtime;
  mod model_catalog_settings;
  mod model_id_mapping;
  pub(crate) mod multi_agents;
@@ -565,7 +565,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
  mod plugin_selection;
  pub(crate) mod prompts;
  mod realtime_handoff;
-@@ -1744,7 +1745,12 @@ impl Session {
+@@ -1805,7 +1806,12 @@ impl Session {
      }
  
      pub(crate) fn state_db(&self) -> Option<state_db::StateDbHandle> {
@@ -579,7 +579,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
      }
  
      pub(crate) fn live_thread_for_persistence(
-@@ -1756,7 +1762,12 @@ impl Session {
+@@ -1817,7 +1823,12 @@ impl Session {
      }
  
      pub(crate) fn live_thread(&self) -> Option<&LiveThread> {
@@ -593,7 +593,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
      }
  
      pub(crate) async fn set_thread_memory_mode(
-@@ -4386,18 +4397,15 @@ impl Session {
+@@ -4459,18 +4470,15 @@ impl Session {
          let has_user_turn_boundary = items
              .iter()
              .any(|envelope| crate::context_manager::is_user_turn_boundary(&envelope.item));
@@ -621,10 +621,10 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
              && self.reference_context_item().await.is_none()
              && self.state.lock().await.initial_settings_pending();
          let mut early_settings = if initial_settings_pending {
-@@ -4410,8 +4418,13 @@ impl Session {
-             .map(|envelope| envelope.item.clone())
+@@ -4484,8 +4492,13 @@ impl Session {
              .collect::<Vec<_>>();
          let mut review_write = None;
+         let mut pending_handoff = None;
 -        {
 +        let persistence = {
              let mut state = self.state.lock().await;
@@ -636,7 +636,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
              let pending_orders = turn_context
                  .extension_data
                  .get::<retained_context::PendingAssistantMessageOrders>();
-@@ -4501,7 +4514,8 @@ impl Session {
+@@ -4576,7 +4589,8 @@ impl Session {
              state
                  .current_time_reminder
                  .note_recorded_items(&response_items);
@@ -646,9 +646,9 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
          let recorded_through = items
              .iter()
              .filter_map(|item| item.metadata.as_ref()?.history_sequence)
-@@ -4518,39 +4532,23 @@ impl Session {
-         if let Some(RealtimeRecord::Handoff(prepared)) = &realtime {
-             self.finish_realtime_handoff(prepared, &items[0]).await;
+@@ -4594,39 +4608,23 @@ impl Session {
+             self.finish_realtime_handoff(prepared, &items[0], guard)
+                 .await;
          } else if !matches!(&realtime, Some(RealtimeRecord::Chunk)) {
 -            let settings_guard = if !prepare_before_recording
 -                && has_user_turn_boundary
@@ -691,7 +691,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
          if turn_context.config.memories.disable_on_external_context
              && let Some(item) = response_items
                  .iter()
-@@ -5117,8 +5115,9 @@ impl Session {
+@@ -5306,8 +5304,9 @@ impl Session {
          }
          let mut delivery = communication.delivery.as_ref();
          let mut result_write = None;
@@ -702,7 +702,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
              state.current_time_reminder.note_recorded_items(&items);
              state.history.record_annotated_items(
                  std::slice::from_mut(&mut response_item),
-@@ -5137,12 +5136,13 @@ impl Session {
+@@ -5326,12 +5325,13 @@ impl Session {
                          .as_ref()
                          .and_then(|d| d.source_tool_call_id.as_ref()),
                  );
@@ -718,7 +718,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
                  RolloutItem::InterAgentCommunicationMetadata {
                      trigger_turn: communication.trigger_turn,
                  },
-@@ -5155,6 +5155,7 @@ impl Session {
+@@ -5344,6 +5344,7 @@ impl Session {
          {
              write.confirm();
          }
@@ -726,7 +726,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
          drop(boundary);
          let [item] = items;
          self.send_event(
-@@ -5268,8 +5269,10 @@ impl Session {
+@@ -5463,8 +5464,10 @@ impl Session {
              Some(history) => history.lock().await.observation_clock.floor_ms(),
              None => None,
          };
@@ -738,7 +738,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
              let complete_replacement =
                  matches!(&installation, CompactedHistoryInstallation::Complete(..));
              let replacement = match installation {
-@@ -5372,7 +5375,7 @@ impl Session {
+@@ -5591,7 +5594,7 @@ impl Session {
                  latest_token_usage_record: state.latest_token_usage_record.clone(),
                  resume_metadata: Some(resume_metadata),
              };
@@ -747,7 +747,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
          };
  
          // Use the replacement captured under the state lock, including goal edits retained
-@@ -5386,19 +5389,20 @@ impl Session {
+@@ -5605,19 +5608,20 @@ impl Session {
              );
          }
  
@@ -774,7 +774,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
          {
              let mut state = self.state.lock().await;
              state.queue_pending_session_start_source(codex_hooks::SessionStartSource::Compact);
-@@ -5788,6 +5792,11 @@ impl Session {
+@@ -6008,6 +6012,11 @@ impl Session {
      }
  
      pub(crate) async fn persist_rollout_items(&self, items: &[RolloutItem]) -> bool {
@@ -786,7 +786,7 @@ index 2f952c0a87ec9fb492375a3fce12b2891d6c8529..5335cc7a3e58cea6e307d0e74d223f46
          Self::append_rollout_items(
              self.live_thread(),
              &self.services.local_agent_runtime,
-@@ -6091,11 +6100,12 @@ impl Session {
+@@ -6334,11 +6343,12 @@ impl Session {
                  thread_settings::applied_event(self).await,
              ));
          }

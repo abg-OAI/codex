@@ -830,10 +830,10 @@ index ff50339b3e7649099748d9dfdf8452b490c77a5c..0e65141e114134b24c60e14a2409404e
      for item in visible_export_items(thread.turns) {
          if let Some(cell) = export_activity_cell(&item) {
 diff --git a/codex-rs/tui/src/app_server_session.rs b/codex-rs/tui/src/app_server_session.rs
-index 3ac695e36958f562b3ca71119e3b95633655efbd..b18c9b01aab4aa79c7c722be6bb5a0f172cf604d 100644
+index a8bfde149187a942543942924b7aafa702735df3..d45ca8ec7d979ebc312c77686d48814a9761ad01 100644
 --- a/codex-rs/tui/src/app_server_session.rs
 +++ b/codex-rs/tui/src/app_server_session.rs
-@@ -1148,10 +1148,6 @@ impl AppServerSession {
+@@ -1269,10 +1269,6 @@ impl AppServerSession {
          self.managed_new_thread_defaults.as_ref()
      }
 
@@ -844,7 +844,7 @@ index 3ac695e36958f562b3ca71119e3b95633655efbd..b18c9b01aab4aa79c7c722be6bb5a0f1
      /// Fetches the current account info without refreshing the auth token.
      ///
      /// Used by both `bootstrap` (to populate the initial UI) and `get_login_status`
-@@ -1635,17 +1631,15 @@ impl AppServerSession {
+@@ -1778,17 +1774,15 @@ impl AppServerSession {
              .check_namespace(&self.request_handle, &config.cwd)
              .await?;
          let fork_parent = match presentation {
@@ -869,12 +869,12 @@ index 3ac695e36958f562b3ca71119e3b95633655efbd..b18c9b01aab4aa79c7c722be6bb5a0f1
          let request_id = self.next_request_id();
          let mut launch = LaunchOverrides::for_session(&config, self.thread_params_mode());
          let tier = match config_source {
-@@ -1726,38 +1720,13 @@ impl AppServerSession {
+@@ -1937,37 +1931,13 @@ impl AppServerSession {
          }
          self.thread_tool_transport()
              .configure_mcp(&mut params.config);
 -        let response: ThreadForkResponse = match self
-+        let mut response: ThreadForkResponse = self
++        let response: ThreadForkResponse = self
              .request_handle
 -            .request_typed(ClientRequest::ThreadFork {
 -                request_id,
@@ -906,13 +906,12 @@ index 3ac695e36958f562b3ca71119e3b95633655efbd..b18c9b01aab4aa79c7c722be6bb5a0f1
 -                ));
 -            }
 -        };
--        let mut response = response;
 +            .map_err(|err| {
 +                bootstrap_request_error("thread/fork failed during TUI bootstrap", err)
 +            })?;
-         if presentation == ForkPresentation::Regular
-             && !response.thread.ephemeral
-             && let Err(error) = self
+         let cwd = decode_thread_cwd(&response.cwd, self.path_convention());
+         // A pending permission selection never changes the requested directory.
+         let mismatch = if let ForkConfigSource::Session(Some(parent)) = config_source {
 diff --git a/codex-rs/tui/src/app_server_session/rollout_history.rs b/codex-rs/tui/src/app_server_session/rollout_history.rs
 index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e433419085fb41 100644
 --- a/codex-rs/tui/src/app_server_session/rollout_history.rs
