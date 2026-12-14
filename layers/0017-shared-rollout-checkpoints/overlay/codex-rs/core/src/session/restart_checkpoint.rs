@@ -259,7 +259,7 @@ mod tests {
         let turn = Arc::new(turn);
         let step = StepContext::for_test(turn);
         session
-            .record_context_updates_and_set_reference_context_item(&step)
+            .record_step_context(&step, /*with_input*/ false)
             .await
             .unwrap();
         if let Some(items) = session.fork_checkpoint_items(&[]).await {
@@ -309,7 +309,7 @@ mod tests {
         let turn = Arc::new(turn);
         let step = StepContext::for_test(Arc::clone(&turn));
         session
-            .record_context_updates_and_set_reference_context_item(&step)
+            .record_step_context(&step, /*with_input*/ false)
             .await
             .expect("world state should build");
         let message: ResponseItem = serde_json::from_value(serde_json::json!({
