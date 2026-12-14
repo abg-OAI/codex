@@ -62,7 +62,7 @@ async fn resume_with_saved_server_profile() -> Result<()> {
         .build()
         .await?;
     let thread_id = ThreadId::from_string(
-        &create_fake_rollout(
+        &create_fake_paginated_rollout(
             home.path(),
             "2025-01-05T12-00-00",
             "2025-01-05T12:00:00Z",
