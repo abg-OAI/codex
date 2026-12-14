@@ -1,22 +1,16 @@
 [vcs]
-commit-msg = '''
-Bound optional executor startup and retain thread exclusions
+commit-msg = """
+Retry optional executor admission when a command selects it
 
-A remote executor that connects but stalls during instruction discovery
-can hold up a local thread. Give readiness and AGENTS.md discovery one
-shared ten-second deadline. With an implicitly selected local primary,
-exclude secondaries that cannot finish.
-Explicitly selected executors must complete within the same deadline.
-Native Pending-owner deferred startup is preserved.
+Give remote startup and project instruction discovery a bounded
+deadline so that an unavailable secondary does not block local work.
+Retry admission on explicit command use, using the current workspace,
+permissions and project instructions before dispatch. Keep exclusions
+in memory and evaluate the current selections again on cold resume.
 
-Keep excluded executors unavailable across configuration updates, resume,
-and child inheritance, including capability roots and MCP authority.
-Persist them in Saffron's auxiliary database; ephemeral threads retain
-only in-memory state. Copying history without that database does not
-transfer exclusions. Complete admission reads feed the ordinary first
-instruction load, preserving its ordering, trust and byte budget; later
-refreshes remain live. Pinned reviewer snapshots avoid new discovery.
-'''
+Recognize retired Saffron migration version 4 when opening an older
+database. New databases need only the active migrations.
+"""
 
 [[operation]]
 [operation.patch]
@@ -25,11 +19,3 @@ file = "patch"
 [[operation]]
 [operation.overlay]
 directory = "overlay"
-
-[[operation]]
-[operation.patch]
-file = "refresh.patch"
-
-[[operation]]
-[operation.patch]
-file = "refresh-1.patch"

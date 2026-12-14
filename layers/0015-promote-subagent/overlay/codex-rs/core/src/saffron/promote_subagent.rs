@@ -271,7 +271,7 @@ async fn promote(
             Some("another invocation reserved this promotion".into()),
         ));
     }
-    let creation = create_root(&manager, &store, &threads[0], root_source, &receipt).await;
+    let creation = create_root(&manager, &threads[0], root_source, &receipt).await;
     drop(admission);
     if let Err(error) = creation {
         return Ok(outcome(
@@ -301,7 +301,6 @@ async fn promote(
 /// Creates and flushes the reserved independent root with the source's effective settings.
 async fn create_root(
     manager: &ThreadManager,
-    store: &SaffronStore,
     source: &CodexThread,
     root_source: SessionSource,
     receipt: &Promotion,
@@ -316,10 +315,6 @@ async fn create_root(
     options
         .thread_extension_init
         .insert(source.session.services.selected_capability_roots.clone());
-    let exclusions = store.executor_exclusions(source_id).await?;
-    store
-        .save_executor_exclusions(receipt.destination_id, &exclusions)
-        .await?;
     let stored = source
         .read_thread(
             true,

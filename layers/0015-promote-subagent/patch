@@ -53,29 +53,29 @@ index ce8e8400ad356646d5e366dbc955e27bf81d8132..cb6a63e7b963bc9f8637b001d9e208d7
  mod storage;
  pub(crate) mod subagent_completion;
 diff --git a/codex-rs/core/src/saffron/storage.rs b/codex-rs/core/src/saffron/storage.rs
-index 346dbd52314b34ffab67c257f9d6ebe743616dc3..a704f68d423001d3b876de2ca140a7b845ec8149 100644
+index 2a5379afc94a648de4970186beb4b2b42c82d611..10c2c284f63eac54d47bcba567cc3efc080af004 100644
 --- a/codex-rs/core/src/saffron/storage.rs
 +++ b/codex-rs/core/src/saffron/storage.rs
-@@ -6,7 +6,9 @@
+@@ -5,6 +5,9 @@
+ //! module owns the complete storage contract so upstream integration points
  //! need only provide the configured SQLite home.
-
- mod executor_exclusions;
+ 
 +mod promotions;
- pub(super) use executor_exclusions::ExecutorExclusion;
 +pub(super) use promotions::{CompletedAgent, Promotion, PromotionPhase};
-
++
  use std::sync::LazyLock;
-
+ 
+ use codex_protocol::ThreadId;
 diff --git a/codex-rs/core/src/saffron/storage_tests.rs b/codex-rs/core/src/saffron/storage_tests.rs
-index acdf265011530888ea129652cc46a860fcac5cd1..27d24713a640c402fb2f51dc121281f231a07194 100644
+index db77a1a0fac6f49055fc431133642284cf31f154..a6cdebbf6a0b1ae7ec5f9d0ae39830d183cd127c 100644
 --- a/codex-rs/core/src/saffron/storage_tests.rs
 +++ b/codex-rs/core/src/saffron/storage_tests.rs
-@@ -17,7 +17,7 @@ async fn saffron_migrations_have_an_independent_ledger() -> anyhow::Result<()> {
-
+@@ -26,7 +26,7 @@ async fn saffron_migrations_have_an_independent_ledger() -> anyhow::Result<()> {
+ 
      assert_eq!(
          migration_versions(home.path().join(SAFFRON_DB_FILENAME), &sqlite).await?,
--        vec![1, 2, 3, 4]
-+        vec![1, 2, 3, 4, 5]
+-        vec![1, 2, 3]
++        vec![1, 2, 3, 5]
      );
      assert_eq!(
          migration_versions(state.sqlite().state_db_path(), &sqlite).await?,
