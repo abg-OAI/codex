@@ -3,6 +3,7 @@ mod cold_split;
 mod create_thread;
 mod delete_thread;
 mod helpers;
+mod history_eviction_lock;
 mod history_revision;
 mod list_threads;
 mod live_writer;
@@ -20,6 +21,7 @@ mod rollout_migration;
 // This lands before the reader PRs that consume the shared lineage resolver.
 #[allow(dead_code)]
 mod rollout_lineage;
+mod sealed_history_eviction;
 mod search_threads;
 mod thread_attachments;
 mod thread_history;

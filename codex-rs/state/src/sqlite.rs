@@ -148,7 +148,7 @@ const THREAD_HISTORY_DB: RuntimeDbSpec = RuntimeDbSpec {
     kind: DbKind::ThreadHistory,
     open_phase: "open_thread_history",
     migrate_phase: "migrate_thread_history",
-    background_reclamation: false,
+    background_reclamation: true,
     recovery: RecoveryMode::Unavailable,
 };
 
