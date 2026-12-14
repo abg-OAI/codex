@@ -1,0 +1,1034 @@
+diff --git a/codex-rs/app-server/tests/suite/v2/mod.rs b/codex-rs/app-server/tests/suite/v2/mod.rs
+index e398df239b5e4b5653df680e67fb766a38a729f3..87d331172d922ea2b1ec86f9d31a1025bc35e3a7 100644
+--- a/codex-rs/app-server/tests/suite/v2/mod.rs
++++ b/codex-rs/app-server/tests/suite/v2/mod.rs
+@@ -145,6 +145,8 @@ mod rollout_compress;
+ mod rollout_migration;
+ mod safety_check_downgrade;
+ mod saffron_archive_self;
++#[cfg(unix)]
++mod saffron_executor_recovery;
+ mod saffron_goal_guidance;
+ mod saffron_goal_supervisor;
+ mod saffron_goal_supervisor_history;
+diff --git a/codex-rs/core/src/agent/control/spawn.rs b/codex-rs/core/src/agent/control/spawn.rs
+index a7999837a23f6451ce9a4361129a182a13b79e12..14533f68146beab33b6d4a7bc643e4159903093b 100644
+--- a/codex-rs/core/src/agent/control/spawn.rs
++++ b/codex-rs/core/src/agent/control/spawn.rs
+@@ -499,7 +499,7 @@ impl LocalAgentControl {
+                     .map(TurnEnvironmentSnapshot::refresh_readiness);
+                 for selection in selections {
+                     // Exclusions carry no executor authority and remain unavailable after resume.
+-                    if matches!(selection.config, EnvironmentConfigState::Unavailable) {
++                    if selection.config.is_unavailable() {
+                         continue;
+                     }
+                     let environment_id = &selection.environment_id;
+@@ -535,6 +535,7 @@ impl LocalAgentControl {
+                         EnvironmentConfigState::Ready(config) => config,
+                         EnvironmentConfigState::Pending
+                         | EnvironmentConfigState::Failed(_)
++                        | EnvironmentConfigState::RetryableUnavailable
+                         | EnvironmentConfigState::Unavailable => {
+                             return Err(invalid_environment("configuration is not ready"));
+                         }
+diff --git a/codex-rs/core/src/environment_selection.rs b/codex-rs/core/src/environment_selection.rs
+index ea21d7973cb2b0d1e38d761e275983f585c4991a..eec77bd836a80c069094e31f6a566cef21466fac 100644
+--- a/codex-rs/core/src/environment_selection.rs
++++ b/codex-rs/core/src/environment_selection.rs
+@@ -54,7 +54,9 @@ use crate::shell_snapshot::ShellSnapshot;
+ use crate::shell_snapshot::SnapshotCredentialBrokerState;
+
+ mod attachment;
++mod readmission;
+ pub(crate) use attachment::EnvironmentAttachment;
++pub(crate) use readmission::PreparedExecutor;
+
+ // Reject pathological selected cwd values at the environment-selection boundary.
+ const MAX_TURN_ENVIRONMENT_CWD_BYTES: usize = 8 * 1024;
+@@ -267,6 +269,7 @@ fn resolve_selection_config(
+         config @ (EnvironmentConfigState::Ready(_)
+         | EnvironmentConfigState::Pending
+         | EnvironmentConfigState::Failed(_)
++        | EnvironmentConfigState::RetryableUnavailable
+         | EnvironmentConfigState::Unavailable) => (config, EnvironmentConfigOrigin::Owner),
+     };
+     selection.config = config;
+@@ -350,11 +353,12 @@ pub(crate) struct ThreadEnvironments {
+     state: Mutex<ThreadEnvironmentsState>,
+     // Retain configured bindings independently of active-turn membership and cancellation.
+     configured: Mutex<ThreadEnvironmentsState>,
+-    // Retained independently of bindings, including executors removed from the registry.
+-    unavailable: Vec<(usize, TurnEnvironmentSelection)>,
+ }
+
+ struct ThreadEnvironmentsState {
++    // Retain exclusions even when the registry loses a handle. Active and configured
++    // selections can grant different workspaces, including while a retry is in flight.
++    unavailable: Vec<(usize, TurnEnvironmentSelection)>,
+     thread_defaults: ThreadEnvironmentDefaults,
+     environments: Vec<SelectedTurnEnvironment>,
+     connection_events: Option<ConnectionEventStreams>,
+@@ -434,14 +438,21 @@ pub(crate) fn retain_unavailable_selections(
+     proposed: &mut Vec<TurnEnvironmentSelection>,
+ ) {
+     for (index, selection) in current.iter().enumerate() {
+-        if !matches!(selection.config, EnvironmentConfigState::Unavailable) {
++        if !selection.config.is_unavailable() {
+             continue;
+         }
+-        if let Some(proposed) = proposed
++        let requested = proposed
+             .iter_mut()
+-            .find(|proposed| proposed.environment_id == selection.environment_id)
+-        {
+-            *proposed = selection.clone();
++            .find(|request| request.environment_id == selection.environment_id);
++        if selection.config == EnvironmentConfigState::RetryableUnavailable {
++            // Keep the host's updated paths. Omission deselects this optional executor.
++            if let Some(request) = requested
++                && request.config == EnvironmentConfigState::FromThread
++            {
++                request.config = EnvironmentConfigState::RetryableUnavailable;
++            }
++        } else if let Some(request) = requested {
++            *request = selection.clone();
+         } else {
+             proposed.insert(index.min(proposed.len()), selection.clone());
+         }
+@@ -461,13 +472,11 @@ impl ThreadEnvironments {
+         if let Some(discovery) = &executor_discovery {
+             discovery.ensure_capacity(current.environments.len());
+         }
+-        let unavailable = current
++        let unavailable: Vec<_> = current
+             .all_selections()
+             .into_iter()
+             .enumerate()
+-            .filter(|(_, selection)| {
+-                matches!(selection.config, EnvironmentConfigState::Unavailable)
+-            })
++            .filter(|(_, selection)| selection.config.is_unavailable())
+             .collect();
+         let environments: Vec<_> = current
+             .environments
+@@ -559,13 +568,14 @@ impl ThreadEnvironments {
+             shell_snapshot,
+             non_blocking_snapshots,
+             executor_discovery,
+-            unavailable,
+             state: Mutex::new(ThreadEnvironmentsState {
++                unavailable: unavailable.clone(),
+                 thread_defaults: thread_defaults.clone(),
+                 environments: Vec::new(),
+                 connection_events: None,
+             }),
+             configured: Mutex::new(ThreadEnvironmentsState {
++                unavailable,
+                 thread_defaults,
+                 environments,
+                 connection_events: None,
+@@ -573,19 +583,25 @@ impl ThreadEnvironments {
+         }
+     }
+
+-    /// Installs immutable exclusions using the complete initial selection's ordering.
++    /// Installs the initial exclusions in both the current turn and thread defaults.
+     pub(crate) fn with_unavailable_selections(
+         mut self,
+         selections: &[TurnEnvironmentSelection],
+     ) -> Self {
+-        self.unavailable = selections
++        let unavailable: Vec<_> = selections
+             .iter()
+             .cloned()
+             .enumerate()
+-            .filter(|(_, selection)| {
+-                matches!(selection.config, EnvironmentConfigState::Unavailable)
+-            })
++            .filter(|(_, selection)| selection.config.is_unavailable())
+             .collect();
++        self.state
++            .get_mut()
++            .unwrap_or_else(PoisonError::into_inner)
++            .unavailable = unavailable.clone();
++        self.configured
++            .get_mut()
++            .unwrap_or_else(PoisonError::into_inner)
++            .unavailable = unavailable;
+         self
+     }
+
+@@ -616,6 +632,7 @@ impl ThreadEnvironments {
+                 )
+             })
+             .collect();
++        state.unavailable.clone_from(&configured.unavailable);
+         state.connection_events = Some(connection_events);
+     }
+
+@@ -744,6 +761,7 @@ impl ThreadEnvironments {
+         let ThreadEnvironmentsState {
+             thread_defaults,
+             environments: current,
++            unavailable,
+             connection_events,
+         } = state;
+         let connection_events = connection_events.as_ref();
+@@ -776,8 +794,22 @@ impl ThreadEnvironments {
+                         (attachment, Arc::new(guard))
+                     })
+             };
++        // Hard exclusions survive rebuilt lists. Retryable entries belong to the current
++        // selection, which may differ between an active turn and its thread defaults.
++        unavailable
++            .retain(|(_, selection)| selection.config == EnvironmentConfigState::Unavailable);
++        for (index, requested) in environments.iter().enumerate() {
++            if requested.config.is_unavailable()
++                && !unavailable
++                    .iter()
++                    .any(|(_, old)| old.environment_id == requested.environment_id)
++            {
++                unavailable.push((index, requested.clone()));
++            }
++        }
++        unavailable.sort_by_key(|(index, _)| *index);
+         for selected_environment in environments {
+-            if self.unavailable.iter().any(|(_, unavailable)| {
++            if unavailable.iter().any(|(_, unavailable)| {
+                 unavailable.environment_id == selected_environment.environment_id
+             }) {
+                 continue;
+@@ -832,7 +864,8 @@ impl ThreadEnvironments {
+                         EnvironmentConfigState::Failed(error) => {
+                             pending_completions.push((completion, Err(error.clone())));
+                         }
+-                        EnvironmentConfigState::Unavailable => {
++                        EnvironmentConfigState::Unavailable
++                        | EnvironmentConfigState::RetryableUnavailable => {
+                             pending_completions.push((
+                                 completion,
+                                 Err("executor is unavailable for this thread".to_string()),
+@@ -1000,6 +1033,7 @@ impl ThreadEnvironments {
+             EnvironmentConfigState::FromThread
+             | EnvironmentConfigState::Pending
+             | EnvironmentConfigState::Failed(_)
++            | EnvironmentConfigState::RetryableUnavailable
+             | EnvironmentConfigState::Unavailable => None,
+         }
+     }
+@@ -1137,7 +1171,7 @@ impl ThreadEnvironments {
+             .inspect_selected_capability_roots(&selected_capability_roots);
+         status.ready_roots.retain(|root| {
+             let CapabilityRootLocation::Environment { environment_id, .. } = &root.location;
+-            if self
++            if state
+                 .unavailable
+                 .iter()
+                 .any(|(_, selection)| &selection.environment_id == environment_id)
+@@ -1282,9 +1316,8 @@ impl ThreadEnvironments {
+
+     fn snapshot_state(&self, state: &Mutex<ThreadEnvironmentsState>) -> TurnEnvironmentSnapshot {
+         // Keep the startup results, but not the senders that would keep removed Pending work alive.
++        let state = state.lock().unwrap_or_else(PoisonError::into_inner);
+         let mut environments: Vec<_> = state
+-            .lock()
+-            .unwrap_or_else(PoisonError::into_inner)
+             .environments
+             .iter()
+             .map(|environment| {
+@@ -1302,13 +1335,17 @@ impl ThreadEnvironments {
+                 })
+             })
+             .collect();
+-        for (index, selection) in &self.unavailable {
++        for (index, selection) in &state.unavailable {
+             environments.insert(
+                 (*index).min(environments.len()),
+                 TurnEnvironmentState::Failed {
+                     selection: selection.clone(),
+                     required_skills: Vec::new(),
+-                    error: "executor is unavailable for this thread".to_string(),
++                    error: selection
++                        .config
++                        .failure_reason()
++                        .unwrap_or("executor is unavailable for this thread")
++                        .to_string(),
+                 },
+             );
+         }
+@@ -1726,7 +1763,7 @@ impl TurnEnvironmentSnapshot {
+                         .into_input_selection(environment.selection.clone()),
+                 ),
+                 TurnEnvironmentState::Failed { selection, .. }
+-                    if matches!(selection.config, EnvironmentConfigState::Unavailable) =>
++                    if selection.config.is_unavailable() =>
+                 {
+                     Some(selection.clone())
+                 }
+diff --git a/codex-rs/core/src/mcp.rs b/codex-rs/core/src/mcp.rs
+index 1d90e746c556eae9cefe40df00d58c06fe6ac5fc..1e743d6f55d0e6da8136d2de58b8fcf5da1c8015 100644
+--- a/codex-rs/core/src/mcp.rs
++++ b/codex-rs/core/src/mcp.rs
+@@ -84,6 +84,7 @@ impl<'a> McpEnvironmentScope<'a> {
+             EnvironmentConfigState::FromThread => McpEnvironmentAuthority::Unrestricted,
+             EnvironmentConfigState::Pending
+             | EnvironmentConfigState::Failed(_)
++            | EnvironmentConfigState::RetryableUnavailable
+             | EnvironmentConfigState::Unavailable => McpEnvironmentAuthority::Unavailable,
+             EnvironmentConfigState::Ready(config) => config
+                 .mcp_policy
+diff --git a/codex-rs/core/src/saffron/executor_startup.rs b/codex-rs/core/src/saffron/executor_startup.rs
+index b9707c30d58ba9efdef6f02f8b615f33c8580f7d..a6ae08a65581b3fe0cfeef22e06e781a2459f73c 100644
+--- a/codex-rs/core/src/saffron/executor_startup.rs
++++ b/codex-rs/core/src/saffron/executor_startup.rs
+@@ -1,5 +1,8 @@
+ //! Bounded admission of remote executors before a thread exposes their capabilities.
+
++mod retry;
++pub(crate) use retry::readmit_for_command;
++
+ use super::storage::ExecutorExclusion;
+ use super::storage::SaffronStore;
+ use crate::agents_md::DiscoveredProjectInstructions;
+@@ -70,6 +73,22 @@ pub(crate) async fn prepare(
+     init: &ExtensionDataInit,
+     mut startup: StartupEnvironments,
+ ) -> anyhow::Result<AdmittedEnvironments> {
++    let implicit = init
++        .get::<ImplicitSelection>()
++        .is_some_and(|intent| intent.0);
++    // A child can inherit its parent's restriction, but never the right to lift it.
++    for selected in &mut startup.selections {
++        if selected.config == EnvironmentConfigState::RetryableUnavailable {
++            selected.config = EnvironmentConfigState::Unavailable;
++        }
++    }
++    for environment in &mut startup.inherited.environments {
++        if let TurnEnvironmentState::Failed { selection, .. } = environment
++            && selection.config == EnvironmentConfigState::RetryableUnavailable
++        {
++            selection.config = EnvironmentConfigState::Unavailable;
++        }
++    }
+     let mut store = if resumed && !config.ephemeral {
+         Some(SaffronStore::open(config.sqlite_config()).await?)
+     } else {
+@@ -101,14 +120,26 @@ pub(crate) async fn prepare(
+         }
+     }
+     retain_unavailable_selections(&startup.inherited.all_selections(), &mut startup.selections);
+-    let implicit = init
+-        .get::<ImplicitSelection>()
+-        .is_some_and(|intent| intent.0);
+     let optional_secondaries = implicit
+         && startup
+             .manager
+             .default_environment()
+             .is_some_and(|environment| !environment.is_remote());
++    let exclusions: Vec<_> = startup
++        .selections
++        .iter()
++        .enumerate()
++        .filter_map(|(position, selection)| {
++            matches!(selection.config, EnvironmentConfigState::Unavailable).then(|| {
++                ExecutorExclusion {
++                    position,
++                    environment_id: selection.environment_id.clone(),
++                    cwd: selection.cwd.clone(),
++                    workspace_roots: selection.workspace_roots.clone(),
++                }
++            })
++        })
++        .collect();
+     let mut result = AdmittedEnvironments {
+         selections: startup.selections,
+         inherited: startup.inherited,
+@@ -127,21 +158,6 @@ pub(crate) async fn prepare(
+         )
+         .await?;
+     }
+-    let exclusions: Vec<_> = result
+-        .selections
+-        .iter()
+-        .enumerate()
+-        .filter_map(|(position, selection)| {
+-            matches!(selection.config, EnvironmentConfigState::Unavailable).then(|| {
+-                ExecutorExclusion {
+-                    position,
+-                    environment_id: selection.environment_id.clone(),
+-                    cwd: selection.cwd.clone(),
+-                    workspace_roots: selection.workspace_roots.clone(),
+-                }
+-            })
+-        })
+-        .collect();
+     if !exclusions.is_empty() && !config.ephemeral {
+         if store.is_none() {
+             store = Some(SaffronStore::open(config.sqlite_config()).await?);
+@@ -154,7 +170,7 @@ pub(crate) async fn prepare(
+     }
+     // Exclusions have no attachment, so they remain present even if the registry forgets the ID.
+     for selection in &result.selections {
+-        if matches!(selection.config, EnvironmentConfigState::Unavailable) {
++        if selection.config.is_unavailable() {
+             result
+                 .inherited
+                 .environments
+@@ -189,7 +205,7 @@ async fn admit(
+         .selections
+         .iter()
+         .filter(|selection| {
+-            !matches!(selection.config, EnvironmentConfigState::Unavailable)
++            !selection.config.is_unavailable()
+                 && !(config.features.enabled(Feature::DeferredExecutor)
+                     && !optional_secondaries
+                     && matches!(selection.config, EnvironmentConfigState::Pending))
+@@ -264,7 +280,11 @@ async fn admit(
+                     .iter_mut()
+                     .find(|selected| selected.environment_id == selection.environment_id)
+                 {
+-                    selected.config = EnvironmentConfigState::Unavailable;
++                    selected.config = if selected.config == EnvironmentConfigState::FromThread {
++                        EnvironmentConfigState::RetryableUnavailable
++                    } else {
++                        EnvironmentConfigState::Unavailable
++                    };
+                 }
+                 result.warnings.push(format!(
+                     "Executor `{}` is unavailable for this thread: {error}",
+@@ -309,9 +329,13 @@ fn state_selection(state: &TurnEnvironmentState) -> &TurnEnvironmentSelection {
+
+ fn unavailable(selection: TurnEnvironmentSelection) -> TurnEnvironmentState {
+     TurnEnvironmentState::Failed {
+-        selection,
+         required_skills: Vec::new(),
+-        error: "executor is unavailable for this thread".to_string(),
++        error: selection
++            .config
++            .failure_reason()
++            .unwrap_or("executor is unavailable for this thread")
++            .to_string(),
++        selection,
+     }
+ }
+
+diff --git a/codex-rs/core/src/saffron/executor_startup_tests.rs b/codex-rs/core/src/saffron/executor_startup_tests.rs
+index ecb0de37904935612c9f0b123a38f3bf538da841..088434ba0fa5d5f2f4ccbb898c491b43de3bd17b 100644
+--- a/codex-rs/core/src/saffron/executor_startup_tests.rs
++++ b/codex-rs/core/src/saffron/executor_startup_tests.rs
+@@ -73,9 +73,9 @@ async fn optional_secondaries_share_one_deadline_and_keep_the_local_primary() {
+             .map(|selection| (selection.environment_id.as_str(), &selection.config))
+             .collect::<Vec<_>>(),
+         vec![
+-            ("first", &EnvironmentConfigState::Unavailable),
++            ("first", &EnvironmentConfigState::RetryableUnavailable),
+             (LOCAL_ENVIRONMENT_ID, &EnvironmentConfigState::FromThread),
+-            ("second", &EnvironmentConfigState::Unavailable),
++            ("second", &EnvironmentConfigState::RetryableUnavailable),
+         ]
+     );
+     assert!(admitted.instructions.is_empty());
+@@ -151,7 +151,7 @@ async fn partial_instruction_reads_do_not_admit_an_optional_executor() {
+     let admitted = task.await.unwrap().unwrap();
+     assert_eq!(
+         admitted.selections[1].config,
+-        EnvironmentConfigState::Unavailable
++        EnvironmentConfigState::RetryableUnavailable
+     );
+     assert!(admitted.instructions.is_empty());
+     assert!(admitted.inherited.turn_environments().next().is_none());
+@@ -192,7 +192,7 @@ async fn exhausted_instruction_budget_skips_an_unreachable_stalled_child() {
+ }
+
+ #[tokio::test]
+-async fn cold_resume_preserves_exclusions_but_a_fresh_thread_can_retry() {
++async fn cold_resume_retries_optional_startup_but_preserves_inherited_exclusions() {
+     let home = TempDir::new().unwrap();
+     let mut config = config(&home).await;
+     config.project_doc_max_bytes = 0;
+@@ -212,9 +212,8 @@ async fn cold_resume_preserves_exclusions_but_a_fresh_thread_can_retry() {
+     .unwrap();
+     assert_eq!(
+         admitted.selections[1].config,
+-        EnvironmentConfigState::Unavailable
++        EnvironmentConfigState::RetryableUnavailable
+     );
+-    drop(admitted);
+     let (url, _unused, _server) = executor(ExecutorBehavior::Ready).await;
+     manager
+         .upsert_environment("missing".to_string(), url, None)
+@@ -225,28 +224,25 @@ async fn cold_resume_preserves_exclusions_but_a_fresh_thread_can_retry() {
+         .wait_until_ready()
+         .await
+         .unwrap();
+-    // Recovery does not restore the old thread's authority, even when defaults omit the ID.
++    // Resume retries only the currently selected executors.
+     let resumed = prepare(
+         &config,
+         thread_id,
+         true,
+         &init,
+-        startup(Arc::clone(&manager), vec![selections[0].clone()]),
++        startup(Arc::clone(&manager), selections.clone()),
+     )
+     .await
+     .unwrap();
+     assert_eq!(resumed.selections[1].environment_id, "missing");
+     assert_eq!(
+         resumed.selections[1].config,
+-        EnvironmentConfigState::Unavailable
++        EnvironmentConfigState::FromThread
+     );
+-    assert!(matches!(
+-        crate::mcp::McpEnvironmentScope::Selected(&resumed.selections).authority_for("missing"),
+-        codex_mcp::McpEnvironmentAuthority::Unavailable
+-    ));
++    assert_eq!(resumed.inherited.turn_environments().count(), 1);
+     let child_id = ThreadId::new();
+     let mut child_startup = startup(Arc::clone(&manager), selections.clone());
+-    child_startup.inherited = resumed.inherited.clone();
++    child_startup.inherited = admitted.inherited;
+     let child = prepare(
+         &config,
+         child_id,
+@@ -290,7 +286,72 @@ async fn cold_resume_preserves_exclusions_but_a_fresh_thread_can_retry() {
+         EnvironmentConfigState::Unavailable
+     );
+     let store = SaffronStore::open(config.sqlite_config()).await.unwrap();
+-    assert_eq!(store.executor_exclusions(thread_id).await.unwrap().len(), 1);
++    assert!(
++        store
++            .executor_exclusions(thread_id)
++            .await
++            .unwrap()
++            .is_empty()
++    );
++    assert_eq!(store.executor_exclusions(child_id).await.unwrap().len(), 1);
++}
++
++#[tokio::test]
++async fn turn_workspace_readmission_keeps_the_thread_workspace_and_other_exclusions() {
++    let home = TempDir::new().unwrap();
++    let config = config(&home).await;
++    let manager = Arc::new(EnvironmentManager::default_for_tests());
++    let (url, _started, _server) = executor(ExecutorBehavior::Ready).await;
++    manager
++        .upsert_environment("laptop".to_string(), url, None)
++        .unwrap();
++    let local = selection("local", &config);
++    let mut laptop = selection("laptop", &config);
++    laptop.config = EnvironmentConfigState::RetryableUnavailable;
++    let mut excluded = selection("disabled", &config);
++    excluded.config = EnvironmentConfigState::Unavailable;
++    let defaults = vec![local.clone(), laptop.clone(), excluded.clone()];
++    let startup = startup(Arc::clone(&manager), defaults.clone());
++    let bindings = ThreadEnvironments::new(
++        manager,
++        startup.shell,
++        startup.defaults,
++        ShellSnapshot::disabled(),
++        TurnEnvironmentSnapshot::default(),
++        true,
++        None,
++    )
++    .with_unavailable_selections(&defaults);
++    bindings.update_thread_selections(&defaults, &defaults);
++
++    let mut mac = laptop.clone();
++    mac.cwd = PathUri::parse("file:///Users/operator/project").unwrap();
++    mac.workspace_roots = vec![mac.cwd.clone()];
++    let active = vec![local, mac.clone(), excluded.clone()];
++    bindings.update_selections(&active);
++    assert!(bindings.prepare_readmission(laptop.clone()).await.is_err());
++    assert!(
++        bindings
++            .prepare_readmission(excluded.clone())
++            .await
++            .is_err()
++    );
++    let (prepared, _) = bindings.prepare_readmission(mac.clone()).await.unwrap();
++    assert!(!bindings.install_readmission(prepared, &mac, false).unwrap());
++    let current = bindings.snapshot_now();
++    assert_eq!(current.resolve_env(Some("laptop")).unwrap().cwd(), &mac.cwd);
++    assert!(current.resolve_env(Some("disabled")).is_err());
++    assert_eq!(
++        bindings.configured_snapshot_now().all_selections(),
++        defaults
++    );
++
++    bindings.activate_selections(&defaults);
++    assert_eq!(bindings.selections(), defaults);
++    assert!(bindings.snapshot_now().resolve_env(Some("laptop")).is_err());
++    let mut proposed = vec![defaults[0].clone()];
++    retain_unavailable_selections(&defaults, &mut proposed);
++    assert_eq!(proposed, vec![defaults[0].clone(), excluded]);
+ }
+
+ #[tokio::test]
+@@ -463,6 +524,7 @@ async fn executor(
+             let response = match method {
+                 "initialize" => json!({"sessionId":"startup-test"}),
+                 "initialized" => continue,
++                "environment/status" => json!({"status":"ready"}),
+                 "environment/info" => {
+                     json!({"shell":{"name":"bash","path":"/bin/bash"},"userHomeDir":"file:///home/test","platformOs":"linux","temporaryDirectories":["file:///tmp"],"executorVersion":"0.164.0","capabilities":{"capabilityDiscoveryV2":behavior == ExecutorBehavior::StallInventory}})
+                 }
+diff --git a/codex-rs/core/src/session/environment.rs b/codex-rs/core/src/session/environment.rs
+index 8a42ee482f87afe719b906e491f6f9b9bad6a388..618f604155d8de63d08303f229355cf3780a7e9e 100644
+--- a/codex-rs/core/src/session/environment.rs
++++ b/codex-rs/core/src/session/environment.rs
+@@ -68,6 +68,7 @@ pub(super) fn environment_has_full_disk_write(
+         ),
+         EnvironmentConfigState::Pending
+         | EnvironmentConfigState::Failed(_)
++        | EnvironmentConfigState::RetryableUnavailable
+         | EnvironmentConfigState::Unavailable => return None,
+     };
+     Some(
+@@ -97,6 +98,7 @@ pub(super) fn validate_environment_configs(
+             EnvironmentConfigState::FromThread
+             | EnvironmentConfigState::Pending
+             | EnvironmentConfigState::Failed(_)
++            | EnvironmentConfigState::RetryableUnavailable
+             | EnvironmentConfigState::Unavailable => {}
+             EnvironmentConfigState::Ready(config) => {
+                 validate_environment_config(selection, config, features).map_err(|error| {
+@@ -123,7 +125,9 @@ pub(super) fn ensure_configs_stay_owner_provided(
+                 current.environment_id == environment.environment_id
+                     && !matches!(
+                         current.config,
+-                        EnvironmentConfigState::FromThread | EnvironmentConfigState::Unavailable
++                        EnvironmentConfigState::FromThread
++                            | EnvironmentConfigState::RetryableUnavailable
++                            | EnvironmentConfigState::Unavailable
+                     )
+             })
+     }) {
+@@ -391,7 +395,7 @@ impl Session {
+         let inherited = matches!(source, ConfigUpdateSource::Inherited);
+         if current.iter().chain(&future).any(|environment| {
+             environment.environment_id == selection.environment_id
+-                && matches!(environment.config, EnvironmentConfigState::Unavailable)
++                && environment.config.is_unavailable()
+         }) {
+             return if inherited {
+                 Ok(())
+diff --git a/codex-rs/core/src/session/environment_attach.rs b/codex-rs/core/src/session/environment_attach.rs
+index 321775f1da30b81ff08232aeeadb523a26a3b62e..aa21b106d6bd9128cf9379b6ffb8aec18bee6382 100644
+--- a/codex-rs/core/src/session/environment_attach.rs
++++ b/codex-rs/core/src/session/environment_attach.rs
+@@ -136,3 +136,74 @@ impl Session {
+         Ok(())
+     }
+ }
++
++impl Session {
++    /// Publish a prepared executor while the originating turn still grants its workspace.
++    #[expect(
++        clippy::await_holding_invalid_type,
++        reason = "validate and publish both lists under the active turn and session locks"
++    )]
++    pub(crate) async fn install_executor_readmission(
++        &self,
++        step: &super::step_context::StepContext,
++        selection: &TurnEnvironmentSelection,
++        prepared: crate::environment_selection::PreparedExecutor,
++    ) -> anyhow::Result<crate::session::turn_context::TurnEnvironment> {
++        use codex_protocol::protocol::EnvironmentConfigState;
++        let active = self.active_turn.lock().await;
++        let mut state = self.state.lock().await;
++        let task = active
++            .as_ref()
++            .and_then(|active| active.task.as_ref())
++            .filter(|task| {
++                std::sync::Arc::ptr_eq(&step.turn, &task.turn_context)
++                    && !task.cancellation_token.is_cancelled()
++            })
++            .ok_or_else(|| anyhow::anyhow!("the retry's originating turn is no longer active"))?;
++        let bindings = &self.services.turn_environments;
++        let configuration = &mut state.session_configuration;
++        let mut current = bindings.selections();
++        let selected = current
++            .iter_mut()
++            .find(|current| *current == selection)
++            .ok_or_else(|| {
++                anyhow::anyhow!("executor selection or workspace changed during admission")
++            })?;
++        selected.config = EnvironmentConfigState::FromThread;
++
++        let mut inherited = configuration.environments.clone();
++        let thread_selection = inherited
++            .iter_mut()
++            .find(|s| {
++                s.environment_id == selection.environment_id
++                    && s.config == EnvironmentConfigState::RetryableUnavailable
++            })
++            .ok_or_else(|| {
++                anyhow::anyhow!("executor is no longer eligible for admission in this thread")
++            })?;
++        // A turn can use a different workspace. Only the workspace we probed can be admitted.
++        let update_thread = thread_selection == selection;
++        if update_thread {
++            thread_selection.config = EnvironmentConfigState::FromThread;
++        }
++        validate_environment_configs(
++            &current,
++            &self.features,
++            step.turn.config.spawn_environment_ids.as_deref(),
++        )?;
++        configuration.validate(&inherited)?;
++        self.validate_active_step_settings(
++            &task.turn_context,
++            &task.turn_context.next_step_settings.load(),
++            configuration,
++            &current,
++        )?;
++        if bindings.install_readmission(prepared, selection, update_thread)? {
++            configuration.environments = inherited;
++        }
++        Ok(bindings
++            .snapshot_now()
++            .resolve_env(Some(&selection.environment_id))?
++            .clone())
++    }
++}
+diff --git a/codex-rs/core/src/session/step_activation.rs b/codex-rs/core/src/session/step_activation.rs
+index fdaa88b0f809804b6978acc64bde584c21466163..09a202baf67eae90662a350769c4ee9b76480ee4 100644
+--- a/codex-rs/core/src/session/step_activation.rs
++++ b/codex-rs/core/src/session/step_activation.rs
+@@ -23,7 +23,6 @@ use codex_protocol::openai_models::GuardianV2TranscriptModelConfig;
+ use codex_protocol::openai_models::MODEL_SPECIALTY_CYBER;
+ use codex_protocol::openai_models::ModelInfo;
+ use codex_protocol::openai_models::ModelOrigin;
+-use codex_protocol::protocol::EnvironmentConfigState;
+ use codex_protocol::protocol::MultiAgentVersion;
+ use codex_protocol::protocol::TurnEnvironmentSelection;
+ use codex_protocol::protocol::TurnSettingsUpdate;
+@@ -417,9 +416,7 @@ impl Session {
+                     &self.services.turn_environments.environment_manager(),
+                     proposed
+                         .iter()
+-                        .filter(|selection| {
+-                            !matches!(selection.config, EnvironmentConfigState::Unavailable)
+-                        })
++                        .filter(|selection| !selection.config.is_unavailable())
+                         .map(|selection| (selection.environment_id.as_str(), &selection.cwd)),
+                 )
+                 .map_err(|error| error.to_string())?;
+diff --git a/codex-rs/core/src/session/turn_context.rs b/codex-rs/core/src/session/turn_context.rs
+index 4501d6c5ddd9b38f161b3ebd6b7bfe400a63e6d3..c8f70d527e278819deeac0c1ea3154bd14032b0e 100644
+--- a/codex-rs/core/src/session/turn_context.rs
++++ b/codex-rs/core/src/session/turn_context.rs
+@@ -1161,7 +1161,9 @@ impl Session {
+                     environment.environment_id == codex_exec_server::LOCAL_ENVIRONMENT_ID
+                         && !matches!(
+                             environment.config,
+-                            EnvironmentConfigState::Failed(_) | EnvironmentConfigState::Unavailable
++                            EnvironmentConfigState::Failed(_)
++                                | EnvironmentConfigState::RetryableUnavailable
++                                | EnvironmentConfigState::Unavailable
+                         )
+                 }),
+         );
+diff --git a/codex-rs/core/src/tools/handlers/unified_exec.rs b/codex-rs/core/src/tools/handlers/unified_exec.rs
+index d3714d1659b43540cefd5de35bcedad60e6b2f21..6dd021e349587e83f5acb54791439f0deffd69cc 100644
+--- a/codex-rs/core/src/tools/handlers/unified_exec.rs
++++ b/codex-rs/core/src/tools/handlers/unified_exec.rs
+@@ -29,7 +29,7 @@ pub use write_stdin::WriteStdinHandler;
+
+ /// Terminal tools expose the unified-exec process ID as `session_id`.
+ pub(crate) fn terminal_session_for_input(
+-    invocation: &ToolInvocation,
++    invocation: &mut ToolInvocation,
+ ) -> BoxFuture<'_, Result<ToolEnvironments, FunctionCallError>> {
+     #[derive(Deserialize)]
+     struct TerminalSessionArgs {
+diff --git a/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs b/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
+index 90fe08712389a1f57f88754036b15f17625102e7..53cf784008daecf6f54d8c123fbdb76d1e33fa78 100644
+--- a/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
++++ b/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
+@@ -12,7 +12,6 @@ use crate::tools::context::ToolPayload;
+ use crate::tools::context::boxed_tool_output;
+ use crate::tools::handlers::ToolEnvironmentArgs;
+ use crate::tools::handlers::apply_patch::intercept_apply_patch;
+-use crate::tools::handlers::function_tool_environment;
+ use crate::tools::handlers::parse_arguments;
+ use crate::tools::handlers::rewrite_function_string_argument;
+ use crate::tools::handlers::selected_executor;
+@@ -36,12 +35,14 @@ use codex_otel::EXEC_COMMAND_INITIAL_OUTPUT_COLLECTION_TOTAL_METRIC;
+ use codex_otel::SessionTelemetry;
+ use codex_otel::TOOL_CALL_UNIFIED_EXEC_METRIC;
+ use codex_protocol::models::ResponseInputItem;
++use codex_protocol::protocol::EnvironmentConfigState;
+ use codex_tools::JsonSchema;
+ use codex_tools::ToolName;
+ use codex_tools::ToolSpec;
+ use codex_utils_output_truncation::approx_token_count;
+ use codex_utils_path_uri::PathUri;
+ use codex_utils_string::truncate_middle_chars;
++use futures::FutureExt;
+ use serde_json::Value;
+
+ use super::super::shell_spec::ShellToolContext;
+@@ -401,11 +402,8 @@ impl CoreToolRuntime for ExecCommandHandler {
+         vec![(key, mode.to_string())]
+     }
+
+-    fn environments_for_input(
+-        &self,
+-        invocation: &ToolInvocation,
+-    ) -> Result<ToolEnvironments, FunctionCallError> {
+-        function_tool_environment(invocation, |args: ToolEnvironmentArgs| args.environment_id)
++    fn live_environment_resolver(&self) -> Option<crate::tools::registry::LiveEnvironmentResolver> {
++        Some(|invocation| exec_command_environment(invocation).boxed())
+     }
+
+     fn matches_kind(&self, payload: &ToolPayload) -> bool {
+@@ -472,6 +470,37 @@ impl CoreToolRuntime for ExecCommandHandler {
+     }
+ }
+
++async fn exec_command_environment(
++    invocation: &mut ToolInvocation,
++) -> Result<ToolEnvironments, FunctionCallError> {
++    let ToolPayload::Function { arguments } = &invocation.payload else {
++        return Err(FunctionCallError::Fatal(
++            "expected function arguments for exec_command".to_string(),
++        ));
++    };
++    let ToolEnvironmentArgs { environment_id } = parse_arguments(arguments)?;
++    let snapshot = &invocation.step_context.environments;
++    let error = match snapshot.resolve_env(environment_id.as_deref()) {
++        Ok(environment) => return Ok(ToolEnvironments::single_executor(environment)),
++        Err(error) => error,
++    };
++    let selection = snapshot
++        .environments
++        .iter()
++        .map(|state| state.selection())
++        .find(|selection| {
++            Some(&selection.environment_id) == environment_id.as_ref()
++                && selection.config == EnvironmentConfigState::RetryableUnavailable
++        });
++    let Some(selection) = selection.cloned() else {
++        return Err(error.into());
++    };
++    let admitted = crate::saffron::executor_startup::readmit_for_command(invocation, &selection)
++        .await
++        .map_err(|error| FunctionCallError::RespondToModel(format!("{error:#}")))?;
++    Ok(ToolEnvironments::single_executor(&admitted))
++}
++
+ fn shell_snapshot_mode_tag(session: &Session) -> (&'static str, &'static str) {
+     // Record the configured mode so fallback calls remain in their rollout cohort.
+     // This does not indicate whether the command actually used a snapshot.
+diff --git a/codex-rs/core/src/tools/handlers/unified_exec_tests.rs b/codex-rs/core/src/tools/handlers/unified_exec_tests.rs
+index b83fb11ddfc889adeb4cccab5ffb0d82d8dfe5ad..a585df9029ae5888c6bfbdf7424aeed1d400844a 100644
+--- a/codex-rs/core/src/tools/handlers/unified_exec_tests.rs
++++ b/codex-rs/core/src/tools/handlers/unified_exec_tests.rs
+@@ -567,7 +567,9 @@ async fn exec_command_pre_tool_use_cwd_resolves_selected_environment() {
+             .to_string(),
+         };
+         let handler = ExecCommandHandler::default();
+-        invocation.environments = handler.environments_for_input(&invocation).unwrap();
++        invocation.environments = handler.live_environment_resolver().unwrap()(&mut invocation)
++            .await
++            .unwrap();
+         assert_eq!(
+             handler.pre_tool_use_cwd(&invocation).unwrap(),
+             Some(PathUri::parse(expected).unwrap()),
+@@ -590,8 +592,8 @@ async fn exec_command_pre_tool_use_cwd_rejects_invalid_environment_and_path() {
+         )
+         .await;
+         let handler = ExecCommandHandler::default();
+-        let cwd = handler
+-            .environments_for_input(&invocation)
++        let cwd = handler.live_environment_resolver().unwrap()(&mut invocation)
++            .await
+             .and_then(|environments| {
+                 invocation.environments = environments;
+                 handler.pre_tool_use_cwd(&invocation)
+diff --git a/codex-rs/core/src/tools/registry.rs b/codex-rs/core/src/tools/registry.rs
+index 620c7ddf23363e96c50ba361c9b164af1014f114..507d0d76550f939fb0a22d6bc83bb4e16a7fba4c 100644
+--- a/codex-rs/core/src/tools/registry.rs
++++ b/codex-rs/core/src/tools/registry.rs
+@@ -61,7 +61,7 @@ use indexmap::map::Entry;
+ use serde_json::Value;
+
+ pub(crate) type LiveEnvironmentResolver =
+-    fn(&ToolInvocation) -> BoxFuture<'_, Result<ToolEnvironments, FunctionCallError>>;
++    fn(&mut ToolInvocation) -> BoxFuture<'_, Result<ToolEnvironments, FunctionCallError>>;
+
+ pub(crate) type ToolTelemetryTags = Vec<(&'static str, String)>;
+
+@@ -924,7 +924,7 @@ impl ToolRegistry {
+                 err
+             };
+         let environments = match tool.live_environment_resolver() {
+-            Some(resolve) => resolve(&invocation).await,
++            Some(resolve) => resolve(&mut invocation).await,
+             None => tool.environments_for_input(&invocation),
+         };
+         invocation.environments = match environments {
+diff --git a/codex-rs/exec-server/src/client.rs b/codex-rs/exec-server/src/client.rs
+index 7401a3c5d5b425d6ff52bc48139ebf31fa2357c2..da0a956f2cd4334848ac260761ef1989da27c0c4 100644
+--- a/codex-rs/exec-server/src/client.rs
++++ b/codex-rs/exec-server/src/client.rs
+@@ -532,7 +532,28 @@ impl LazyRemoteExecServerClient {
+         }
+     }
+
++    /// An explicit command may retry a failed stdio handshake before any session exists.
++    pub(crate) async fn readmit_for_command(&self) -> Result<(), ExecServerError> {
++        self.ensure_not_retired()?;
++        let client = if self.failed_stdio_startup() {
++            self.reconnect().await?
++        } else {
++            self.get().await?
++        };
++        client.environment_status().await.map(drop)
++    }
++
++    fn failed_stdio_startup(&self) -> bool {
++        matches!(
++            self.transport_params,
++            Some(ExecServerTransportParams::StdioCommand { .. })
++        ) && self.startup.result.get().is_some_and(Result::is_err)
++    }
++
+     pub(crate) async fn wait_until_ready(&self) -> Result<(), ExecServerError> {
++        if self.failed_stdio_startup() && self.cached_client().is_some() {
++            return self.ensure_not_retired();
++        }
+         self.initial_client().await.map(drop)
+     }
+
+@@ -615,7 +636,10 @@ impl LazyRemoteExecServerClient {
+                 .lock()
+                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+             self.ensure_not_retired()?;
+-            if let Some(client) = self.connected_client() {
++            if let Some(client) = self.cached_client()
++                && (!client.is_disconnected() || !self.can_reconnect())
++            {
++                // An established stdio session can own live process handles.
+                 return Ok(client);
+             }
+             reconnect
+@@ -3624,6 +3648,53 @@ mod tests {
+         assert!(Arc::ptr_eq(&first, &second));
+     }
+
++    #[cfg(unix)]
++    #[tokio::test]
++    async fn explicit_readmission_retries_a_failed_stdio_handshake_only_until_a_session_exists() {
++        let home = tempfile::tempdir().unwrap();
++        // This executor exits after its first successful live status response.
++        let script = r#"
++            cd "$1" || exit 1
++            echo start >> launches
++            test -f online || exit 1
++            read -r _line
++            echo '{"id":1,"result":{"sessionId":"recovered-stdio"}}'
++            read -r _line
++            read -r _line
++            echo '{"id":2,"result":{"status":"ready"}}'
++        "#;
++        let client = LazyRemoteExecServerClient::new(
++            ExecServerTransportParams::StdioCommand {
++                command: StdioExecServerCommand {
++                    program: "sh".to_string(),
++                    args: vec![
++                        "-c".into(),
++                        script.into(),
++                        "executor".into(),
++                        home.path().display().to_string(),
++                    ],
++                    env: HashMap::new(),
++                    cwd: None,
++                },
++                initialize_timeout: Duration::from_secs(5),
++            },
++            HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
++        );
++
++        assert!(client.get().await.is_err());
++        std::fs::write(home.path().join("online"), "").unwrap();
++        assert!(client.get().await.is_err());
++        client.readmit_for_command().await.unwrap();
++        client.wait_until_ready().await.unwrap();
++        let established = client.get().await.unwrap();
++        assert_eq!(established.session_id().as_deref(), Some("recovered-stdio"));
++        assert!(client.readmit_for_command().await.is_err());
++        assert_eq!(
++            std::fs::read_to_string(home.path().join("launches")).unwrap(),
++            "start\nstart\n"
++        );
++    }
++
+     #[tokio::test]
+     async fn retryable_startup_failure_does_not_burn_environment() {
+         let listener = TcpListener::bind("127.0.0.1:0")
+diff --git a/codex-rs/exec-server/src/environment.rs b/codex-rs/exec-server/src/environment.rs
+index a48e0f44c056324c8671c0949b480c466a4b12c3..fb0bdf9134f938cefaef6d4241cc74bb585ce78b 100644
+--- a/codex-rs/exec-server/src/environment.rs
++++ b/codex-rs/exec-server/src/environment.rs
+@@ -1226,6 +1226,15 @@ impl Environment {
+         }
+     }
+
++    /// Probe the current executor for a command after a failed optional admission.
++    /// A stdio handshake may start again only before a session has been established.
++    pub async fn readmit_for_command(&self) -> Result<(), ExecServerError> {
++        match &self.remote_client {
++            Some(client) => client.readmit_for_command().await,
++            None => Ok(()),
++        }
++    }
++
+     /// Returns whether the environment can serve a request without waiting or reconnecting.
+     pub(crate) fn readiness_result(&self) -> Option<Result<(), ExecServerError>> {
+         match &self.remote_client {
+diff --git a/codex-rs/protocol/src/environment.rs b/codex-rs/protocol/src/environment.rs
+index d754320ba88793be3c0695c6808c3e053b29d766..46c74b7c72242ddbb787d8d0e403072fdd262e28 100644
+--- a/codex-rs/protocol/src/environment.rs
++++ b/codex-rs/protocol/src/environment.rs
+@@ -171,16 +171,26 @@ pub enum EnvironmentConfigState {
+     Ready(EnvironmentConfig),
+     /// The owner could not supply configuration for this environment attachment.
+     Failed(String),
+-    /// This executor is excluded for the lifetime of the thread and its children.
++    /// An inherited or deliberately unavailable binding cannot be readmitted by this thread.
+     Unavailable,
++    /// This thread selected a secondary whose ordinary startup failed.
++    /// An explicit command can attempt admission again.
++    RetryableUnavailable,
+ }
+
+ impl EnvironmentConfigState {
++    pub fn is_unavailable(&self) -> bool {
++        matches!(self, Self::Unavailable | Self::RetryableUnavailable)
++    }
++
+     /// Explains why this selection cannot grant executor access.
+     pub fn failure_reason(&self) -> Option<&str> {
+         match self {
+             Self::Failed(error) => Some(error),
+             Self::Unavailable => Some("executor is unavailable for this thread"),
++            Self::RetryableUnavailable => Some(
++                "executor startup failed; exec_command with this environment_id retries admission",
++            ),
+             Self::FromThread | Self::Pending | Self::Ready(_) => None,
+         }
+     }
+@@ -211,7 +221,8 @@ pub fn has_full_access<'a>(
+                 }
+                 EnvironmentConfigState::Pending
+                 | EnvironmentConfigState::Failed(_)
+-                | EnvironmentConfigState::Unavailable => false,
++                | EnvironmentConfigState::Unavailable
++                | EnvironmentConfigState::RetryableUnavailable => false,
+             })
+         }
+ }
