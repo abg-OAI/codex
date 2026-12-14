@@ -1,6 +1,8 @@
 //! Exercise rollover through native readers, physical identities and append cursors.
 
 mod archive;
+mod cold_history;
+mod eviction;
 
 use super::*;
 use crate::CreateThreadParams;
