@@ -6,7 +6,7 @@ use pretty_assertions::assert_eq;
 #[tokio::test]
 async fn excluded_executor_rejects_late_owner_configuration() {
     let (session, context) = make_session_and_context().await;
-    let environment = context.initial_environments.primary().unwrap();
+    let environment = context.initial_environments.single_local_environment().unwrap();
     let owner_config = environment.config().clone();
     let mut excluded = environment.selection.clone();
     excluded.environment_id = "excluded".to_string();
