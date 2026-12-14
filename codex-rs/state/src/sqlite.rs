@@ -430,14 +430,14 @@ impl SqliteConfig {
         // SQLx's SQLite migration lock is a no-op. Keep version checks and changes in
         // one transaction, retrying from a fresh snapshot after a concurrent migration.
         // A current schema needs only a read lock, including when opened on NFS.
-        let migrate_result = retry_on_busy(|| async {
+        let migrate_result = Box::pin(retry_on_busy(|| async {
             let mut transaction = pool.begin().await?;
             if let Err(error) = run_migrations(&mut transaction, migrator, spec.kind).await {
                 transaction.rollback().await?;
                 return Err(error.into());
             }
             transaction.commit().await.map_err(anyhow::Error::from)
-        })
+        }))
         .await;
         telemetry::record_init_result(
             telemetry_override,
@@ -453,6 +453,26 @@ impl SqliteConfig {
             );
         }
         Ok(pool)
+    }
+
+    /// Apply migrations in a consistent snapshot when several callers open the database.
+    pub async fn run_migrations(pool: &SqlitePool, migrator: &Migrator) -> anyhow::Result<()> {
+        // SQLx's SQLite migration lock is a no-op. Keep version checks and changes in
+        // one transaction, retrying from a fresh snapshot after a concurrent migration.
+        // A current schema needs only a read lock, including when opened on NFS.
+        // Keep the migration retry state out of turns that open a database lazily.
+        Box::pin(retry_on_busy(|| async {
+            let mut transaction = pool.begin().await?;
+            if let Err(error) = migrator
+                .run_direct(/*target*/ None, &mut *transaction, /*skip*/ false)
+                .await
+            {
+                transaction.rollback().await?;
+                return Err(error.into());
+            }
+            transaction.commit().await.map_err(anyhow::Error::from)
+        }))
+        .await
     }
 
     /// Open a private database that lasts for the lifetime of this pool.
