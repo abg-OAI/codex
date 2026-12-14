@@ -463,7 +463,6 @@ fn ready_retry_preserves_newer_completed_work_and_the_existing_copy() -> anyhow:
         assert!(store.reserve_promotion(&receipt).await?);
         create_root(
             &fixture.manager,
-            &store,
             &fixture.child,
             SessionSource::Exec,
             &receipt,
