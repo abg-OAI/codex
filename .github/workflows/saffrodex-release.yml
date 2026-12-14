@@ -290,6 +290,21 @@ jobs:
         with:
           target: ${{ matrix.target }}
 
+      - name: Select bindings for the two affected V8 archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The public 152.2.0 musl archives shipped with bindings generated
+          # for a different C++ layout. Both archives produce the same repair.
+          read -r digest _ < <(sha256sum "${RUSTY_V8_ARCHIVE}")
+          case "${digest}" in
+            2f2679773a12576dc6b89b0f7d70e8190e5aea8a57f8f6364efaffdd1497d0e7|1a60f36a3dd8778802e6980668c4d65a3c7305d85a5d2debf466d9aa0daadd75)
+              binding="${RUNNER_TEMP}/rusty_v8/linux-musl-152.2.0.rs"
+              git show "${GITHUB_SHA}:tools/rusty-v8/152.2.0/linux-musl.rs" > "${binding}"
+              echo "RUSTY_V8_SRC_BINDING_PATH=${binding}" >> "${GITHUB_ENV}"
+              ;;
+          esac
+
       - name: Verify the sandboxed V8 archive and Rust bindings
         run: |
           cargo test --release --target ${{ matrix.target }} \
