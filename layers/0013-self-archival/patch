@@ -367,10 +367,10 @@ index 62ed444935cc4f53fe51e9a18dbbfa68f520bba3..7856f1ca259aeaa32c426a61b54e6b92
              restored_turn_routing: None,
              auto_compact_window: AutoCompactWindow::new_with_ids(auto_compact_window_ids),
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index 2a457cc0184fa303f8e7dd2914e2a254d758cd8c..86a33541e988dbb8c2fc9336b6cf649ff8aeaf11 100644
+index eae2d62f422c4b833f9c42ee07270feff3203bca..e15d0b7d0a2d296d4687b28254c8b4be1a7c5b20 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
-@@ -926,7 +926,10 @@ impl Session {
+@@ -978,7 +978,10 @@ impl Session {
                  .sampling_interrupt
                  .as_ref()
                  .is_some_and(SamplingInterrupt::is_requested);
@@ -382,7 +382,7 @@ index 2a457cc0184fa303f8e7dd2914e2a254d758cd8c..86a33541e988dbb8c2fc9336b6cf649f
                  let state = active_turn.turn_state.lock().await;
                  if state.accepts_mailbox_delivery_for_current_turn()
                      && !state.pending_input.is_empty()
-@@ -1210,16 +1213,25 @@ impl Session {
+@@ -1265,16 +1268,25 @@ impl Session {
          }
          drop(outcome_handoff);
          drop(ancestor_turn_retention_guard);
@@ -397,10 +397,10 @@ index 2a457cc0184fa303f8e7dd2914e2a254d758cd8c..86a33541e988dbb8c2fc9336b6cf649f
 +        if cleared_active_turn && !sampling_interrupted && !archival_handoff {
              self.emit_thread_idle_lifecycle_if_idle(idle_cause).await;
          }
-         // Private reviewers already flushed the terminal event before delivering it.
+         // Private reviewers already queued or flushed the save before delivering the terminal event.
          // Other buffering writers still need a barrier for the terminal event.
--        if !saved_guardian_completion && let Err(err) = self.flush_rollout().await {
-+        if !saved_guardian_completion
+-        if !private_guardian_completion && let Err(err) = self.flush_rollout().await {
++        if !private_guardian_completion
 +            && !archival_handoff
 +            && let Err(err) = self.flush_rollout().await
 +        {

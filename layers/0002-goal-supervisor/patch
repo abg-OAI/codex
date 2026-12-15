@@ -1216,10 +1216,10 @@ index a21c2c95c932e6c15d169167b38e043fa02e8755..41fb97a037c9645fb87d744bb6db0d72
      #[instrument(name = "turn_context.make", level = "trace", skip_all)]
      pub(crate) fn make_turn_context(
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index f7e0a028d2dbebb330a07db84e6515293d000d53..2e3c67c0b2f5ebf5f90dbece08461fb3995a559a 100644
+index 37d05f230e159d6cd9761be8bf10cd3256041f8a..a4dcd3f5ae4b169cc8d24b6763698c40275ea30f 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
-@@ -304,6 +304,11 @@ impl Session {
+@@ -305,6 +305,11 @@ impl Session {
          input: Vec<TurnInput>,
          task: T,
      ) -> TurnInputSubmission {
@@ -1231,7 +1231,7 @@ index f7e0a028d2dbebb330a07db84e6515293d000d53..2e3c67c0b2f5ebf5f90dbece08461fb3
          self.abort_all_tasks(TurnAbortReason::Replaced).await;
          self.clear_connector_selection().await;
          self.start_task(turn_context, input, task).await
-@@ -426,6 +431,7 @@ impl Session {
+@@ -466,6 +471,7 @@ impl Session {
              }
              None => (
                  self.services.agent_control.admit_turn(
@@ -1239,7 +1239,7 @@ index f7e0a028d2dbebb330a07db84e6515293d000d53..2e3c67c0b2f5ebf5f90dbece08461fb3
                      turn_context.multi_agent_version,
                      &turn_context.session_source,
                  ),
-@@ -606,6 +612,11 @@ impl Session {
+@@ -648,6 +654,11 @@ impl Session {
          let _admission = reservation.admission;
          let turn_state = reservation.turn_state;
          let previous_options = reservation.previous_options;
@@ -1249,9 +1249,9 @@ index f7e0a028d2dbebb330a07db84e6515293d000d53..2e3c67c0b2f5ebf5f90dbece08461fb3
 +        )
 +        .await;
  
-         let helper_admission = HelperTurnAdmission::capture(self);
+         let daybreak_admission = DaybreakTurnAdmission::for_helper(self);
          self.services
-@@ -618,7 +629,11 @@ impl Session {
+@@ -660,7 +671,11 @@ impl Session {
          // Read the routing options now and leave the mail queued until task registration.
          let wake_options = self.input_queue.pending_wake_options().await;
          let triggered = wake_options.is_some();
@@ -1297,10 +1297,10 @@ index 36ae27736d181f6b50b67584f2e35da1c1dbd262..5cf9e5f8ccff8e8c17676debdde9f1dc
          _source: &SessionSource,
      ) -> Option<AgentExecutionGuard> {
 diff --git a/codex-rs/ext/goal/src/runtime.rs b/codex-rs/ext/goal/src/runtime.rs
-index 193bded1c461d3e97454e0aa6c2ac86c9836bf81..b4298510c6b0d97640d3ffa2911cf75c4152071a 100644
+index fd96ea47b27243866a08d6984f15738d500c943a..ec7850128e9b395144c0ca03cd847a3225a0d7d0 100644
 --- a/codex-rs/ext/goal/src/runtime.rs
 +++ b/codex-rs/ext/goal/src/runtime.rs
-@@ -551,12 +551,25 @@ impl GoalRuntimeHandle {
+@@ -474,12 +474,25 @@ impl GoalRuntimeHandle {
              .map_err(|err| err.to_string())?
          else {
              self.inner.accounting_state.clear_active_goal();
@@ -1323,7 +1323,7 @@ index 193bded1c461d3e97454e0aa6c2ac86c9836bf81..b4298510c6b0d97640d3ffa2911cf75c
 +                );
 +            }
 +        }
-         let mut start_options = thread
+         let start_options = thread
              .thread_extension_data()
              .get::<TurnStartOptions>()
 diff --git a/codex-rs/state/src/runtime/goals.rs b/codex-rs/state/src/runtime/goals.rs

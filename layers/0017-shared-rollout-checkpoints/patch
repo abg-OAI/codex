@@ -305,10 +305,10 @@ index 020fc32f57e33c445a36dff8d0b2386bfd240d16..badd9026ae53ec190b34ff5225f56863
  #[expect(
      clippy::await_holding_invalid_type,
 diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
-index f09aa8138478dc7c08b9192d31d0fe8543644621..b901705831bf31dbd1ec8373d3ba7c34be62b6c1 100644
+index 06e32339169880557fcf2a63384f34e3621f1c8b..56eb474f3a8fc712541085b43391c2b2336d26f5 100644
 --- a/codex-rs/rollout/src/recorder.rs
 +++ b/codex-rs/rollout/src/recorder.rs
-@@ -101,6 +101,8 @@ pub enum RolloutRecorderParams {
+@@ -108,6 +108,8 @@ pub enum RolloutRecorderParams {
          /// `rollout-<timestamp>-<conversation_id>_<rollout_id>.jsonl`, because revert keeps the
          /// thread ID stable while creating a new immutable rollout file.
          rollout_id_override: Option<RolloutId>,
@@ -317,7 +317,7 @@ index f09aa8138478dc7c08b9192d31d0fe8543644621..b901705831bf31dbd1ec8373d3ba7c34
          forked_from_id: Option<ThreadId>,
          attached_thread: bool,
          forked_from_ordinal_exclusive: Option<u64>,
-@@ -217,6 +219,7 @@ impl RolloutRecorderParams {
+@@ -225,6 +227,7 @@ impl RolloutRecorderParams {
              session_id: conversation_id.into(),
              conversation_id,
              rollout_id_override: None,
@@ -325,7 +325,7 @@ index f09aa8138478dc7c08b9192d31d0fe8543644621..b901705831bf31dbd1ec8373d3ba7c34
              forked_from_id,
              attached_thread: false,
              forked_from_ordinal_exclusive: None,
-@@ -281,6 +284,18 @@ impl RolloutRecorderParams {
+@@ -300,6 +303,18 @@ impl RolloutRecorderParams {
          self
      }
  
@@ -344,7 +344,7 @@ index f09aa8138478dc7c08b9192d31d0fe8543644621..b901705831bf31dbd1ec8373d3ba7c34
      pub fn with_selected_capability_roots(
          mut self,
          selected_capability_roots: Vec<SelectedCapabilityRoot>,
-@@ -910,6 +925,7 @@ impl RolloutRecorder {
+@@ -927,6 +942,7 @@ impl RolloutRecorder {
                  session_id,
                  conversation_id,
                  rollout_id_override,
@@ -352,30 +352,30 @@ index f09aa8138478dc7c08b9192d31d0fe8543644621..b901705831bf31dbd1ec8373d3ba7c34
                  forked_from_id,
                  attached_thread,
                  forked_from_ordinal_exclusive,
-@@ -949,7 +965,7 @@ impl RolloutRecorder {
+@@ -967,7 +983,7 @@ impl RolloutRecorder {
                      forked_from_ordinal_exclusive: forked_from_ordinal_exclusive
                          .filter(|_| forked_from_id.is_some()),
                      parent_thread_id,
 -                    timestamp,
 +                    timestamp: session_timestamp.unwrap_or(timestamp),
-                     cwd,
+                     cwd: config.cwd().to_path_buf(),
                      runtime_workspace_roots,
                      originator,
 diff --git a/codex-rs/thread-store/src/live_thread.rs b/codex-rs/thread-store/src/live_thread.rs
-index 557bb52dcc59acd64efbd2f2275234e253044a7b..60d05b4bde83a290c0ad7b705d336efd0ed131e9 100644
+index c443fcd4342ef99ccbf55f2325327cacb7aa3293..c6f36111a142402b25d696624e8cb012d07b0c04 100644
 --- a/codex-rs/thread-store/src/live_thread.rs
 +++ b/codex-rs/thread-store/src/live_thread.rs
-@@ -46,6 +46,7 @@ pub struct LiveThread {
+@@ -47,6 +47,7 @@ pub struct LiveThread {
      thread_store: Arc<dyn ThreadStore>,
      metadata_sync: Arc<Mutex<ThreadMetadataSync>>,
      persistence_telemetry: RolloutPersistenceTelemetry,
 +    local_rollout_path: Option<tokio::sync::watch::Receiver<PathBuf>>,
  }
-
+ 
  /// Owns persistence acquisition and its live thread while initialization is still fallible.
-@@ -176,7 +177,9 @@ impl LiveThread {
+@@ -203,7 +204,9 @@ impl LiveThread {
+                     .await?
              }
-             None => thread_store.create_thread(params).await?,
          }
 +        let local_rollout_path = Self::subscribe_local_path(&thread_store, thread_id).await?;
          Ok(Self {
@@ -383,7 +383,7 @@ index 557bb52dcc59acd64efbd2f2275234e253044a7b..60d05b4bde83a290c0ad7b705d336efd
              thread_id,
              history_mode,
              thread_store,
-@@ -259,8 +262,10 @@ impl LiveThread {
+@@ -286,8 +289,10 @@ impl LiveThread {
          };
          params.history = Some(Arc::clone(&history));
          let metadata_sync = ThreadMetadataSync::for_resume(&params, metadata.as_ref());
@@ -394,10 +394,10 @@ index 557bb52dcc59acd64efbd2f2275234e253044a7b..60d05b4bde83a290c0ad7b705d336efd
                  thread_id,
                  history_mode,
                  thread_store,
-@@ -517,6 +522,27 @@ impl LiveThread {
+@@ -544,6 +549,27 @@ impl LiveThread {
          }
      }
-
+ 
 +    /// Returns the last installed local path without retaining a startup-only snapshot.
 +    pub fn local_rollout_path_snapshot(&self) -> Option<PathBuf> {
 +        self.local_rollout_path
