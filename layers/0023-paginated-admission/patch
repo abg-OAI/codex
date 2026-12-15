@@ -428,17 +428,17 @@ index 61f329cc199dd70421022a9fe54f6cdb53ddfc1e..481effd0b744f1da8bef6ea6d562dc5b
      let source_path = source_path.to_path_buf();
      let expected_source_content_sha256 = expected_source_content_sha256.to_string();
 diff --git a/codex-rs/rollout/src/lib.rs b/codex-rs/rollout/src/lib.rs
-index 814234a8db773ce23cb4337f589383caa6986cb1..17fa0a4b4e40faad8347ae65d22f48ed37ad88f9 100644
+index beed3f9023240b019d1a68835272b70375d6d13a..f8ddba23bb37ee84334476994ad9d047cc9d8fdc 100644
 --- a/codex-rs/rollout/src/lib.rs
 +++ b/codex-rs/rollout/src/lib.rs
-@@ -106,6 +106,7 @@ pub use compression::open_rollout_line_reader;
- pub use compression::plain_rollout_path;
+@@ -114,6 +114,7 @@ pub use compression::plain_rollout_path;
+ pub use compression::read_rollout_lines;
  pub use compression::spawn_rollout_compression_worker;
  pub use seekable_reader::open_rollout_seekable_reader;
 +pub use seekable_reader::open_rollout_stream;
  pub use seekable_reader::read_rollout_prefix;
  pub use seekable_reader::rollout_contains_prefix;
-
+ 
 diff --git a/codex-rs/rollout/src/seekable_reader.rs b/codex-rs/rollout/src/seekable_reader.rs
 index a72617aeaab43a8d28cd50a55b7bcc640b200447..350cb88f2c354e92b7b136b49c16640009f89b2d 100644
 --- a/codex-rs/rollout/src/seekable_reader.rs

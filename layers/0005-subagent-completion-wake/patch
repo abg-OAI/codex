@@ -2124,7 +2124,7 @@ index 75cffe6d5781afefddde6b64ae9194a772a47cd8..b5ddf11e0e2ec6a130be15897ab0231b
              &input,
              &pending_input,
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51a63c3e4a 100644
+index a4dcd3f5ae4b169cc8d24b6763698c40275ea30f..eae2d62f422c4b833f9c42ee07270feff3203bca 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
 @@ -1,5 +1,7 @@
@@ -2135,7 +2135,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
  mod lifecycle;
  mod regular;
  mod review;
-@@ -102,6 +104,12 @@ pub(crate) enum InterruptedTurnHistoryMarker {
+@@ -103,6 +105,12 @@ pub(crate) enum InterruptedTurnHistoryMarker {
      Developer,
  }
  
@@ -2148,7 +2148,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
  impl InterruptedTurnHistoryMarker {
      pub(crate) fn from_config_and_version(
          config: &Config,
-@@ -297,6 +305,9 @@ where
+@@ -298,6 +306,9 @@ where
      }
  }
  
@@ -2158,7 +2158,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
  impl Session {
      pub async fn spawn_task<T: SessionTask>(
          self: &Arc<Self>,
-@@ -405,15 +416,34 @@ impl Session {
+@@ -435,15 +446,34 @@ impl Session {
          };
          debug_assert!(turn.task.is_none());
          // Keep mail in its queue until a task owns it. Suspension can save it if it wins this lock.
@@ -2195,7 +2195,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
          self.input_queue
              .extend_pending_input_for_turn_state(&turn_state, pending_items)
              .await;
-@@ -450,6 +480,12 @@ impl Session {
+@@ -480,6 +510,12 @@ impl Session {
          };
          // Native admission is synchronous, including unrestricted turns that have no guard.
          turn.admitted = host_admission.is_none();
@@ -2208,7 +2208,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
          let done_clone = Arc::clone(&done);
          let session = Arc::clone(self);
          let ctx = Arc::clone(&turn_context);
-@@ -572,9 +608,10 @@ impl Session {
+@@ -603,9 +639,10 @@ impl Session {
              },
              cancellation_token,
              turn_context: Arc::clone(&turn_context),
@@ -2220,7 +2220,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
              _diagnostics_guard: ACTIVE_TURNS.track(),
              _timer: timer,
          };
-@@ -707,7 +744,11 @@ impl Session {
+@@ -731,7 +768,11 @@ impl Session {
          async move {
              let had_active_turn = turn.is_some();
              session
@@ -2233,7 +2233,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
                  .await;
              if !had_active_turn {
                  session.cancel_mcp_startup();
-@@ -716,14 +757,33 @@ impl Session {
+@@ -740,14 +781,33 @@ impl Session {
      }
  
      pub async fn abort_all_tasks(self: &Arc<Self>, reason: TurnAbortReason) {
@@ -2268,7 +2268,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
      ) {
          let mut aborted_turn = false;
          let mut active_turn_to_clear = None;
-@@ -751,7 +811,10 @@ impl Session {
+@@ -775,7 +835,10 @@ impl Session {
              // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
              self.input_queue.clear_pending(&active_turn).await;
          }
@@ -2280,7 +2280,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
              self.maybe_start_turn_for_pending_work().await;
          }
      }
-@@ -879,6 +942,8 @@ impl Session {
+@@ -903,6 +966,8 @@ impl Session {
              outcome_handoff,
              slot_released,
              sampling_interrupted,
@@ -2289,7 +2289,7 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
          ) = {
              let mut active = self.active_turn.lock().await;
              let active_turn = active.as_mut()?;
-@@ -903,12 +968,14 @@ impl Session {
+@@ -927,12 +992,14 @@ impl Session {
              let initial_input = turn_context.take_initial_input();
              (
                  Arc::clone(&active_turn.turn_state),
@@ -2305,13 +2305,13 @@ index f67dad33a237c0dea7a88d79a49eb516576aa023..2e70c1205c647edf798ba7f0ff0d3d51
              )
          };
          turn_context
-@@ -1166,12 +1233,14 @@ impl Session {
+@@ -1190,12 +1257,14 @@ impl Session {
          }
-
+ 
          let cleared_active_turn = self.clear_taskless_turn(&turn_state).await;
 +        drop(agent_execution_guard);
          drop(slot_released);
-         if saved_guardian_completion {
+         if private_guardian_completion {
              // The parent can request another review as soon as it receives this event.
              self.send_event(turn_context.as_ref(), event).await;
          }

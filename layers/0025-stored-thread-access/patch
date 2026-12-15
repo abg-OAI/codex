@@ -283,18 +283,18 @@ index f183fcf23bcfecd89e77513c4a9acd91a93d8d34..e2cb2cf43d91dab71012860dd6563491
          self.session.live_thread().is_some()
      }
 diff --git a/codex-rs/core/src/thread_manager.rs b/codex-rs/core/src/thread_manager.rs
-index 18a8423a065bff6c9f96e09cdf4dcea275e3d8c2..e3f47f336b1eb21f533f091a685c941d5b20c334 100644
+index 1eb86ea1d6322cf0964fc1f33da924199b494182..a6743e885674699ac93599871da552b9346df6c4 100644
 --- a/codex-rs/core/src/thread_manager.rs
 +++ b/codex-rs/core/src/thread_manager.rs
-@@ -89,6 +89,7 @@ use codex_models_manager::manager::SharedModelsManager;
+@@ -90,6 +90,7 @@ use codex_protocol::SessionId;
  use codex_protocol::ThreadId;
  use codex_protocol::config_types::CollaborationModeMask;
  use codex_protocol::error::CodexErr;
 +use codex_protocol::error::CodexErrorDetails;
  use codex_protocol::error::Result as CodexResult;
  use codex_protocol::mcp::ClientMcpExtensions;
- use codex_protocol::openai_models::ModelInfo;
-@@ -116,6 +117,7 @@ use codex_thread_store::LoadThreadHistoryParams;
+ use codex_protocol::models::BaseInstructions;
+@@ -118,6 +119,7 @@ use codex_thread_store::LoadThreadHistoryParams;
  use codex_thread_store::LocalThreadStore;
  use codex_thread_store::LocalThreadStoreConfig;
  use codex_thread_store::MoveThreadToSectionParams;
@@ -302,7 +302,7 @@ index 18a8423a065bff6c9f96e09cdf4dcea275e3d8c2..e3f47f336b1eb21f533f091a685c941d
  use codex_thread_store::PreparedFork;
  use codex_thread_store::ReadThreadByRolloutPathParams;
  use codex_thread_store::ReadThreadParams;
-@@ -1399,15 +1401,20 @@ impl ThreadManager {
+@@ -1622,15 +1624,20 @@ impl ThreadManager {
          section: Option<&str>,
          before_thread_id: Option<ThreadId>,
      ) -> CodexResult<()> {
@@ -329,7 +329,7 @@ index 18a8423a065bff6c9f96e09cdf4dcea275e3d8c2..e3f47f336b1eb21f533f091a685c941d
 +            Err(err) if matches!(err.details(), CodexErrorDetails::ThreadNotFound(_)) => {}
 +            Err(err) => return Err(err),
          }
-
+ 
          self.state
 diff --git a/codex-rs/thread-store/src/live_thread.rs b/codex-rs/thread-store/src/live_thread.rs
 index d3c1cd2f5acd92a5fc0b70608f163b6a38079674..1c2ba15166db5af7c42d4791e85a0d60d9c04c6b 100644
@@ -430,10 +430,10 @@ index 33e235b584750a011d6cf7e049276b3e0aa8de9a..087de539b3cab9e6885d8d0f36b39b93
      async fn raw_append_items_does_not_update_sqlite_metadata() {
          // This pins the ThreadStore contract: raw appends are history-only. Callers that need
 diff --git a/codex-rs/thread-store/src/store.rs b/codex-rs/thread-store/src/store.rs
-index 8b511d7b925ef1884b51866dc93bf704919e3a12..b75d6c242baf24f22d97e96461fc42fc451c84fc 100644
+index 5ca1eaa376cd16841f52828a8c01792883085145..255ef8fef02ea509d913c419ae13fafb11e9a983 100644
 --- a/codex-rs/thread-store/src/store.rs
 +++ b/codex-rs/thread-store/src/store.rs
-@@ -117,6 +117,9 @@ pub enum PersistContext {
+@@ -151,6 +151,9 @@ pub enum PersistContext {
      ThreadPreparation,
      /// Standard persistence makes the thread and all queued items durable and readable.
      Standard,
@@ -443,12 +443,12 @@ index 8b511d7b925ef1884b51866dc93bf704919e3a12..b75d6c242baf24f22d97e96461fc42fc
      /// Copied subagent history may be enqueued so its durability fence can overlap relationship
      /// persistence. The caller must await standard persistence before acknowledging the child.
      SubagentSpawn,
-@@ -132,7 +135,7 @@ impl PersistContext {
+@@ -169,7 +172,7 @@ impl PersistContext {
      /// durability barrier. Stores may still choose to persist synchronously.
      pub fn allows_background_persistence(self) -> bool {
          match self {
 -            Self::ThreadPreparation | Self::Standard => false,
 +            Self::ThreadPreparation | Self::Standard | Self::StoredThreadAccess => false,
-             Self::SubagentSpawn | Self::TurnStart | Self::SteeredUserInput => true,
-         }
-     }
+             Self::SubagentSpawn
+             | Self::TurnStart
+             | Self::SteeredUserInput

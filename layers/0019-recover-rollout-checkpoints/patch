@@ -1,16 +1,8 @@
 diff --git a/codex-rs/rollout/src/compression.rs b/codex-rs/rollout/src/compression.rs
-index 12b98375aa4900bc6127feee2f24f13834482928..096dcf248eaea6d9f7178f7bbac9bd30edcfa8a0 100644
+index 2f2cc1577410114362ea371d188296b806892a32..fbc169cdfe914088c6a5b60721625d1b5a74bcd4 100644
 --- a/codex-rs/rollout/src/compression.rs
 +++ b/codex-rs/rollout/src/compression.rs
-@@ -91,7 +91,6 @@ pub async fn open_rollout_line_reader(path: &Path) -> io::Result<RolloutLineRead
- }
-
- /// Returns the compressed `.jsonl.zst` path for a rollout path.
--#[cfg(test)]
- pub(crate) fn compressed_rollout_path(path: &Path) -> PathBuf {
-     path::compressed_rollout_path(path)
- }
-@@ -968,6 +967,18 @@ mod worker {
+@@ -925,6 +925,18 @@ mod worker {
                  /*compressed_bytes*/ None,
              ));
          };
@@ -30,13 +22,13 @@ index 12b98375aa4900bc6127feee2f24f13834482928..096dcf248eaea6d9f7178f7bbac9bd30
              .inspect_err(|err| FailureMetric::File(trigger).record("recheck_source", err))?
          {
 diff --git a/codex-rs/rollout/src/lib.rs b/codex-rs/rollout/src/lib.rs
-index d950c467e99d6cc24c7ca50eb83e3d1c39aa94fe..4fc7b00f740be2b7bf301ae8c4722335ccedded7 100644
+index eff9096194ace80cb1a986fff6aa94a652cbdd5c..da8705f2ccf315f109c7b8593dddfd26570a7885 100644
 --- a/codex-rs/rollout/src/lib.rs
 +++ b/codex-rs/rollout/src/lib.rs
-@@ -159,6 +159,7 @@ pub use policy::should_persist_response_item_for_memories;
- pub use recorder::RolloutRecorder;
+@@ -172,6 +172,7 @@ pub use recorder::RolloutRecorder;
  pub use recorder::RolloutRecorderParams;
  pub use recorder::append_rollout_item_to_path;
+ pub use recorder::collect_session_git_info;
 +pub use recorder::ensure_checkpoint_complete;
  pub use recorder::thread_item_from_state_metadata;
  pub use reverse_jsonl_scanner::ReverseJsonlScanner;

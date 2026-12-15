@@ -844,10 +844,10 @@ index 14a1905d1c62e14eb164c63222ed973ee399fc6e..87e5b92b6c4f9eb89d6447aa3a1ff693
          services,
          git_enrichment_policy: GitEnrichmentPolicy::Fresh,
 diff --git a/codex-rs/core/src/thread_manager.rs b/codex-rs/core/src/thread_manager.rs
-index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e11c0421d4 100644
+index 917dd74f6913f9c8ec70a84e7fda28070f979789..f1e8793db8effac9481f8b7727fe6cd1ed234c1d 100644
 --- a/codex-rs/core/src/thread_manager.rs
 +++ b/codex-rs/core/src/thread_manager.rs
-@@ -130,6 +130,7 @@ use codex_utils_git_discovery::GitRootDiscovery;
+@@ -134,6 +134,7 @@ use codex_utils_git_discovery::GitRootDiscovery;
  use futures::StreamExt;
  use futures::future::BoxFuture;
  use futures::stream::FuturesUnordered;
@@ -855,7 +855,7 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
  use std::collections::HashSet;
  use std::future::Future;
  use std::path::PathBuf;
-@@ -675,6 +676,9 @@ pub(crate) struct ThreadManagerState {
+@@ -795,6 +796,9 @@ pub(crate) struct ThreadManagerState {
      // Eviction updates this registry and residency together, locking the registry first.
      pub(crate) threads: ThreadRegistry,
      guardian_policy_loader: Option<Arc<dyn GuardianPolicyLoader>>,
@@ -865,7 +865,7 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
      shared_thread_instructions: shared_instructions::SharedThreadInstructionsProviders,
      thread_created_tx: broadcast::Sender<ThreadId>,
      thread_id_generator: ThreadIdGenerator,
-@@ -782,6 +786,7 @@ impl ThreadManager {
+@@ -903,6 +907,7 @@ impl ThreadManager {
                  settings_update: Semaphore::new(/*permits*/ 1),
                  threads: ThreadRegistry::default(),
                  guardian_policy_loader: None,
@@ -873,7 +873,7 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
                  shared_thread_instructions: Default::default(),
                  thread_created_tx,
                  thread_id_generator: default_thread_id_generator(),
-@@ -1021,6 +1026,7 @@ impl ThreadManager {
+@@ -1152,6 +1157,7 @@ impl ThreadManager {
                  runtime_auth,
                  threads: ThreadRegistry::default(),
                  guardian_policy_loader: None,
@@ -881,7 +881,7 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
                  shared_thread_instructions: Default::default(),
                  thread_created_tx,
                  thread_id_generator: default_thread_id_generator(),
-@@ -1376,7 +1382,14 @@ impl ThreadManager {
+@@ -1508,7 +1514,14 @@ impl ThreadManager {
      }
  
      pub async fn get_thread(&self, thread_id: ThreadId) -> CodexResult<Arc<CodexThread>> {
@@ -897,7 +897,7 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
      }
  
      /// Checks the full registry without exposing any replacement runtime.
-@@ -2199,6 +2212,13 @@ impl ThreadManagerState {
+@@ -2340,6 +2353,13 @@ impl ThreadManagerState {
          }
      }
  
@@ -911,7 +911,7 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
      pub(crate) fn shared_thread_instructions_provider(
          &self,
          root_thread_id: ThreadId,
-@@ -3342,6 +3362,7 @@ impl ThreadManagerState {
+@@ -3502,6 +3522,7 @@ impl ThreadManagerState {
          registered: &AtomicBool,
      ) -> CodexResult<(NewThread, Option<ServiceTierAcceptance>)> {
          let thread_id = session.thread_id();
@@ -919,7 +919,7 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
          let event = io.next_event().await?;
          let mut session_configured = match event {
              Event {
-@@ -3418,6 +3439,11 @@ impl ThreadManagerState {
+@@ -3578,6 +3599,11 @@ impl ThreadManagerState {
                  }) {
                      break policy_changed.to_owned();
                  }
@@ -929,8 +929,8 @@ index c8f0e0c98b45ad51ce622a73efdd790137260251..78b68891f69ca094d2fae49f37f078e1
 +                    .entry(thread_id)
 +                    .or_insert(ephemeral);
                  mcp_ema_cancellation.publish();
-                 let thread = Arc::new(CodexThread::new(
-                     Arc::clone(&session),
+                 // Reload revokes pending snapshots before listing registered threads.
+                 if session.isolation == SessionIsolation::Explicit
 diff --git a/codex-rs/thread-store/src/local/mod.rs b/codex-rs/thread-store/src/local/mod.rs
 index 4a93cc4cf57e250414d587806a49191c4027d8df..315d774018f6979a6a0fcf4f3f96c55f66de5e7b 100644
 --- a/codex-rs/thread-store/src/local/mod.rs
