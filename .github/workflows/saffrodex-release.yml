@@ -337,6 +337,10 @@ jobs:
           cargo test --target ${{ matrix.target }} --release \
             -p codex-code-mode-host --test stdio --no-run
 
+      - name: Strip Linux release binaries
+        working-directory: codex-rs/target/${{ matrix.target }}/release
+        run: strip --strip-unneeded codex codex-code-mode-host
+
       - name: Verify Saffrodex version
         shell: bash
         run: |
