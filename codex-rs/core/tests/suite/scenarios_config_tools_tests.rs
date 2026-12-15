@@ -9,6 +9,7 @@ use super::*;
 use codex_protocol::approvals::ElicitationAction;
 use codex_protocol::approvals::ElicitationRequest;
 use codex_protocol::approvals::ElicitationRequestEvent;
+use codex_protocol::protocol::ThreadHistoryMode;
 use core_test_support::responses::sse_completed;
 use core_test_support::wait_for_successful_turn;
 use pretty_assertions::assert_eq;
@@ -32,6 +33,7 @@ async fn settings_session_with_config(config: &str) -> Result<(wiremock::MockSer
     fs::write(home.path().join("config.toml"), config)?;
     let test = test_codex()
         .with_home(home)
+        .with_history_mode(ThreadHistoryMode::Paginated)
         .with_model("gpt-6-astra")
         .with_extensions(skills_extensions())
         .with_config(configure_scenario_catalog)
