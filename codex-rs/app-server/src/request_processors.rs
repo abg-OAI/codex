@@ -618,6 +618,30 @@ fn is_chatgpt_mobile_client(name: &str) -> bool {
     )
 }
 
+/// Repairs a loaded saved thread before callers fall back to stored data.
+///
+/// Only an absent runtime permits fallback. Returning stale storage after a
+/// repair failure would hide accepted messages that exist only in memory.
+async fn get_loaded_thread_for_persistence(
+    thread_manager: &ThreadManager,
+    thread_id: ThreadId,
+) -> Result<Option<Arc<CodexThread>>, JSONRPCErrorError> {
+    match thread_manager.get_thread(thread_id).await {
+        Ok(thread) => Ok(Some(thread)),
+        Err(error)
+            if matches!(
+                error.details(),
+                codex_protocol::error::CodexErrorDetails::ThreadNotFound(_)
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(internal_error(format!(
+            "failed to access loaded thread {thread_id}: {error}"
+        ))),
+    }
+}
+
 pub(crate) fn apply_live_thread_settings(
     thread: &mut Thread,
     loaded_thread: &CodexThread,
