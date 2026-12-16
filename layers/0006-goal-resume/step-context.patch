@@ -1,0 +1,18 @@
+diff --git a/codex-rs/core/src/saffron/goal_resume.rs b/codex-rs/core/src/saffron/goal_resume.rs
+index c576989df69f08519519911df23ea2504e38b863..4ddb16376c3b8db03ec0fb3bdd0abefd0de44900 100644
+--- a/codex-rs/core/src/saffron/goal_resume.rs
++++ b/codex-rs/core/src/saffron/goal_resume.rs
+@@ -132,11 +132,12 @@ impl Handler {
+     ) -> Result<Box<dyn ToolOutput>, FunctionCallError> {
+         let ToolInvocation {
+             session,
+-            turn,
++            step_context,
+             call_id,
+             payload,
+             ..
+         } = invocation;
++        let turn = step_context.turn.clone();
+         let ToolPayload::Function { arguments } = payload else {
+             return Err(FunctionCallError::RespondToModel(
+                 "goal resumption received an unsupported payload".to_string(),

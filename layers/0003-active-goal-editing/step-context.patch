@@ -1,0 +1,18 @@
+diff --git a/codex-rs/core/src/saffron/goal_edit/mod.rs b/codex-rs/core/src/saffron/goal_edit/mod.rs
+index e7f26d076b40f792326b0fe72a28e6cb829a716f..1e13d51238d64fdcdb0953ceae2b9403dabc6e36 100644
+--- a/codex-rs/core/src/saffron/goal_edit/mod.rs
++++ b/codex-rs/core/src/saffron/goal_edit/mod.rs
+@@ -84,11 +84,12 @@ impl Handler {
+     ) -> Result<Box<dyn ToolOutput>, FunctionCallError> {
+         let ToolInvocation {
+             session,
+-            turn,
++            step_context,
+             call_id,
+             payload,
+             ..
+         } = invocation;
++        let turn = step_context.turn.clone();
+         let ToolPayload::Function { arguments } = payload else {
+             return Err(FunctionCallError::RespondToModel(
+                 "goal edit received an unsupported payload".to_string(),

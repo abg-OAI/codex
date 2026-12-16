@@ -14,3 +14,7 @@ Exercise cold and warm resume, fork history, and token notifications.
 [[operation]]
 [operation.patch]
 file = "patch"
+
+[[operation]]
+[operation.patch]
+file = "checkpoint-fixture.patch"

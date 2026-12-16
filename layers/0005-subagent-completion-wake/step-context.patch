@@ -1,0 +1,18 @@
+diff --git a/codex-rs/core/src/saffron/subagent_completion_tool.rs b/codex-rs/core/src/saffron/subagent_completion_tool.rs
+index 405d5e3efac8eb4355184c9df0b333a33e906147..885318d42b3887456495d616ee93fe98e9ebb14a 100644
+--- a/codex-rs/core/src/saffron/subagent_completion_tool.rs
++++ b/codex-rs/core/src/saffron/subagent_completion_tool.rs
+@@ -47,7 +47,12 @@ impl Handler {
+         &self,
+         invocation: ToolInvocation,
+     ) -> Result<Box<dyn ToolOutput>, FunctionCallError> {
+-        let ToolInvocation { turn, payload, .. } = invocation;
++        let ToolInvocation {
++            step_context,
++            payload,
++            ..
++        } = invocation;
++        let turn = step_context.turn.clone();
+         if !subagent_completion::can_choose_delivery(turn.multi_agent_version, &turn.session_source)
+         {
+             return Err(FunctionCallError::RespondToModel(
