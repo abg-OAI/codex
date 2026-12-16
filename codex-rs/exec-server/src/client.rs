@@ -532,7 +532,28 @@ impl LazyRemoteExecServerClient {
         }
     }
 
+    /// An explicit command may retry a failed stdio handshake before any session exists.
+    pub(crate) async fn readmit_for_command(&self) -> Result<(), ExecServerError> {
+        self.ensure_not_retired()?;
+        let client = if self.failed_stdio_startup() {
+            self.reconnect().await?
+        } else {
+            self.get().await?
+        };
+        client.environment_status().await.map(drop)
+    }
+
+    fn failed_stdio_startup(&self) -> bool {
+        matches!(
+            self.transport_params,
+            Some(ExecServerTransportParams::StdioCommand { .. })
+        ) && self.startup.result.get().is_some_and(Result::is_err)
+    }
+
     pub(crate) async fn wait_until_ready(&self) -> Result<(), ExecServerError> {
+        if self.failed_stdio_startup() && self.cached_client().is_some() {
+            return self.ensure_not_retired();
+        }
         self.initial_client().await.map(drop)
     }
 
@@ -615,7 +636,10 @@ impl LazyRemoteExecServerClient {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.ensure_not_retired()?;
-            if let Some(client) = self.connected_client() {
+            if let Some(client) = self.cached_client()
+                && (!client.is_disconnected() || !self.can_reconnect())
+            {
+                // An established stdio session can own live process handles.
                 return Ok(client);
             }
             reconnect
@@ -3622,6 +3646,53 @@ mod tests {
             panic!("expected saved connection failures");
         };
         assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn explicit_readmission_retries_a_failed_stdio_handshake_only_until_a_session_exists() {
+        let home = tempfile::tempdir().unwrap();
+        // This executor exits after its first successful live status response.
+        let script = r#"
+            cd "$1" || exit 1
+            echo start >> launches
+            test -f online || exit 1
+            read -r _line
+            echo '{"id":1,"result":{"sessionId":"recovered-stdio"}}'
+            read -r _line
+            read -r _line
+            echo '{"id":2,"result":{"status":"ready"}}'
+        "#;
+        let client = LazyRemoteExecServerClient::new(
+            ExecServerTransportParams::StdioCommand {
+                command: StdioExecServerCommand {
+                    program: "sh".to_string(),
+                    args: vec![
+                        "-c".into(),
+                        script.into(),
+                        "executor".into(),
+                        home.path().display().to_string(),
+                    ],
+                    env: HashMap::new(),
+                    cwd: None,
+                },
+                initialize_timeout: Duration::from_secs(5),
+            },
+            HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
+        );
+
+        assert!(client.get().await.is_err());
+        std::fs::write(home.path().join("online"), "").unwrap();
+        assert!(client.get().await.is_err());
+        client.readmit_for_command().await.unwrap();
+        client.wait_until_ready().await.unwrap();
+        let established = client.get().await.unwrap();
+        assert_eq!(established.session_id().as_deref(), Some("recovered-stdio"));
+        assert!(client.readmit_for_command().await.is_err());
+        assert_eq!(
+            std::fs::read_to_string(home.path().join("launches")).unwrap(),
+            "start\nstart\n"
+        );
     }
 
     #[tokio::test]
