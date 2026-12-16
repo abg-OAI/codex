@@ -1,0 +1,60 @@
+diff --git a/codex-rs/core/src/saffron/archive_self.rs b/codex-rs/core/src/saffron/archive_self.rs
+index 2fdf7bb09d4ed7ccfa2a7376572ab8b9a530f9c9..5067332f638e87169431ddf82a6e0257aadb7382 100644
+--- a/codex-rs/core/src/saffron/archive_self.rs
++++ b/codex-rs/core/src/saffron/archive_self.rs
+@@ -257,8 +257,12 @@ impl Handler {
+             ));
+         };
+         let _: Args = parse_arguments(arguments)?;
+-        if invocation.turn.session_source.is_non_root_agent()
+-            || invocation.turn.config.ephemeral
++        if invocation
++            .step_context
++            .turn
++            .session_source
++            .is_non_root_agent()
++            || invocation.step_context.turn.config.ephemeral
+             || invocation.cancellation_token.is_cancelled()
+             || self.state.sender.is_closed()
+         {
+@@ -273,7 +277,7 @@ impl Handler {
+             .turn
+             .lock()
+             .unwrap_or_else(std::sync::PoisonError::into_inner) =
+-            Some(invocation.turn.sub_id.clone());
++            Some(invocation.step_context.turn.sub_id.clone());
+         Ok(boxed_tool_output(JsonToolOutput::new(
+             json!({"status":"scheduled"}),
+         )))
+@@ -311,7 +315,7 @@ impl CoreToolRuntime for Handler {
+     fn on_tool_result_accepted(&self, invocation: &ToolInvocation, _result: &dyn ToolOutput) {
+         // Hooks may reject the result, and newer input may arrive while they run.
+         // Only a still-owned, accepted request may terminate sampling.
+-        if !self.state.matches(&invocation.turn.sub_id)
++        if !self.state.matches(&invocation.step_context.turn.sub_id)
+             || invocation.cancellation_token.is_cancelled()
+         {
+             return;
+@@ -319,7 +323,7 @@ impl CoreToolRuntime for Handler {
+         if let ToolPayload::Function { arguments } = &invocation.payload
+             && let Ok(args) = serde_json::from_str::<Args>(arguments)
+         {
+-            terminal::request(&invocation.turn, args.final_message);
++            terminal::request(&invocation.step_context.turn, args.final_message);
+         }
+     }
+ }
+diff --git a/codex-rs/core/src/saffron/archive_self/tests.rs b/codex-rs/core/src/saffron/archive_self/tests.rs
+index 5735b9967807f6330f55432de3fe96757bdf129b..b74ba634d15a599b62e5dd4b59cbae00007fa459 100644
+--- a/codex-rs/core/src/saffron/archive_self/tests.rs
++++ b/codex-rs/core/src/saffron/archive_self/tests.rs
+@@ -330,8 +330,7 @@ async fn invoke(
+ fn invocation(session: Arc<Session>, turn: Arc<TurnContext>, arguments: &str) -> ToolInvocation {
+     ToolInvocation {
+         session,
+-        step_context: StepContext::for_test(turn.clone()),
+-        turn,
++        step_context: StepContext::for_test(turn),
+         cancellation_token: CancellationToken::new(),
+         tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::default())),
+         call_id: "archive-call".into(),

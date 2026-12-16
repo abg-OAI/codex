@@ -1,0 +1,109 @@
+diff --git a/codex-rs/core/src/saffron/fork_thread.rs b/codex-rs/core/src/saffron/fork_thread.rs
+index 3415ad35bb90e010b868daa00c58c90c10f39593..0e0bad24ef85ffc4fc482746e978ffad9684cac5 100644
+--- a/codex-rs/core/src/saffron/fork_thread.rs
++++ b/codex-rs/core/src/saffron/fork_thread.rs
+@@ -189,7 +189,7 @@ impl Handler {
+             })
+             .transpose()?;
+         let session = &invocation.session;
+-        let turn = &invocation.turn;
++        let turn = &invocation.step_context.turn;
+         if turn.session_source.is_non_root_agent() {
+             return Err(invalid("only root threads may create independent forks"));
+         }
+diff --git a/codex-rs/core/src/saffron/fork_thread/section.rs b/codex-rs/core/src/saffron/fork_thread/section.rs
+index a0adbafd8b5fbb24f3d48017d224015d8afddf81..a989dd4c7a44d89b79e52be52bb84553ae0d56d7 100644
+--- a/codex-rs/core/src/saffron/fork_thread/section.rs
++++ b/codex-rs/core/src/saffron/fork_thread/section.rs
+@@ -209,7 +209,7 @@ async fn request<T: DeserializeOwned>(
+     let call_id = format!("{}-section-{suffix}", invocation.call_id);
+     let future = request_dynamic_tool(
+         &invocation.session,
+-        &invocation.turn,
++        &invocation.step_context.turn,
+         call_id.clone(),
+         tool,
+         arguments,
+@@ -387,8 +387,7 @@ mod tests {
+         let fork = ThreadId::new();
+         let invocation = ToolInvocation {
+             session: Arc::clone(&session),
+-            step_context: StepContext::for_test(Arc::clone(&turn)),
+-            turn,
++            step_context: StepContext::for_test(turn),
+             cancellation_token: CancellationToken::new(),
+             tracker: Arc::new(Mutex::new(TurnDiffTracker::default())),
+             call_id: "placement-test".into(),
+@@ -690,8 +689,7 @@ mod tests {
+         (
+             ToolInvocation {
+                 session,
+-                step_context: StepContext::for_test(Arc::clone(&turn)),
+-                turn,
++                step_context: StepContext::for_test(turn),
+                 cancellation_token: CancellationToken::new(),
+                 tracker: Arc::new(Mutex::new(TurnDiffTracker::default())),
+                 call_id: "explicit-section-test".into(),
+@@ -760,8 +758,7 @@ mod tests {
+         *session.active_turn.lock().await = Some(ActiveTurn::default());
+         let invocation = ToolInvocation {
+             session: Arc::clone(&session),
+-            step_context: StepContext::for_test(Arc::clone(&turn)),
+-            turn,
++            step_context: StepContext::for_test(turn),
+             cancellation_token: CancellationToken::new(),
+             tracker: Arc::new(Mutex::new(TurnDiffTracker::default())),
+             call_id: "timeout-test".into(),
+@@ -811,8 +808,7 @@ mod tests {
+         *session.active_turn.lock().await = Some(ActiveTurn::default());
+         let invocation = ToolInvocation {
+             session,
+-            step_context: StepContext::for_test(Arc::clone(&turn)),
+-            turn,
++            step_context: StepContext::for_test(turn),
+             cancellation_token: CancellationToken::new(),
+             tracker: Arc::new(Mutex::new(TurnDiffTracker::default())),
+             call_id: "opt-out-test".into(),
+@@ -845,8 +841,7 @@ mod tests {
+         assert!(session.active_turn.lock().await.is_none());
+         let invocation = ToolInvocation {
+             session,
+-            step_context: StepContext::for_test(Arc::clone(&turn)),
+-            turn,
++            step_context: StepContext::for_test(turn),
+             cancellation_token: CancellationToken::new(),
+             tracker: Arc::new(Mutex::new(TurnDiffTracker::default())),
+             call_id: "ended-turn-test".into(),
+diff --git a/codex-rs/core/src/saffron/fork_thread/tests.rs b/codex-rs/core/src/saffron/fork_thread/tests.rs
+index 9c3a7b862012fef91ef3167e34f48a9e0c3fc3f5..7573e82534de8160b58dc4a09be80e76ff8ed073 100644
+--- a/codex-rs/core/src/saffron/fork_thread/tests.rs
++++ b/codex-rs/core/src/saffron/fork_thread/tests.rs
+@@ -115,8 +115,7 @@ async fn blank_section_is_rejected_before_creation() {
+     let turn = Arc::new(turn);
+     let invocation = ToolInvocation {
+         session: Arc::new(session),
+-        step_context: StepContext::for_test(Arc::clone(&turn)),
+-        turn,
++        step_context: StepContext::for_test(turn),
+         cancellation_token: CancellationToken::new(),
+         tracker: Arc::new(Mutex::new(TurnDiffTracker::default())),
+         call_id: "blank-section".into(),
+@@ -269,7 +268,7 @@ fn fork_runs_from_completed_history_without_a_goal(
+         let expected_effort = reasoning_effort.or(inherited_effort);
+         let expected_model = invocation.step_context.settings.model_info.slug.clone();
+         let expected_policy = invocation.step_context.settings.approval_policy();
+-        let expected_cwd = invocation.turn.config.cwd.clone();
++        let expected_cwd = invocation.step_context.turn.config.cwd.clone();
+         if placement_fails {
+             *source.thread.session.active_turn.lock().await =
+                 Some(crate::state::ActiveTurn::default());
+@@ -525,8 +524,7 @@ fn tool_invocation(
+     let turn = Arc::new(turn);
+     ToolInvocation {
+         session: Arc::clone(&source.thread.session),
+-        step_context: StepContext::for_test(Arc::clone(&turn)),
+-        turn,
++        step_context: StepContext::for_test(turn),
+         cancellation_token: CancellationToken::new(),
+         tracker: Arc::new(Mutex::new(TurnDiffTracker::default())),
+         call_id: "fork-call".into(),

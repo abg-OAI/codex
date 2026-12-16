@@ -1,0 +1,17 @@
+diff --git a/codex-rs/core/src/saffron/await_exec/handler.rs b/codex-rs/core/src/saffron/await_exec/handler.rs
+index e34e8103ba8365e90240d3b4c72f54a413b45ea5..0c86c3927ce36ed591938b12f343b9bb75f712e8 100644
+--- a/codex-rs/core/src/saffron/await_exec/handler.rs
++++ b/codex-rs/core/src/saffron/await_exec/handler.rs
+@@ -166,10 +166,11 @@ impl ToolExecutor<ToolInvocation> for Handler {
+         Box::pin(async move {
+             let ToolInvocation {
+                 session,
+-                turn,
++                step_context,
+                 payload,
+                 ..
+             } = invocation;
++            let turn = step_context.turn.clone();
+             let ToolPayload::Function { arguments } = payload else {
+                 return Err(FunctionCallError::RespondToModel(format!(
+                     "{TOOL_NAME} handler received unsupported payload"

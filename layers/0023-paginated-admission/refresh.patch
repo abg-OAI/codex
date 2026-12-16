@@ -1389,13 +1389,13 @@ index 610491ef616b624613dc59028ad30d3937c4adeb..bfeab11eff59a35fc6c1d39de8e2d676
          .await?;
 
 diff --git a/codex-rs/core/src/test_support.rs b/codex-rs/core/src/test_support.rs
-index b122aba784dfc683f3827784d9300abb05e87bca..7171bde91c116646a4177084febfb6cc748cdff7 100644
+index ec9d6d9fb4f9199fdd91f322f3d5d3916dc369b2..0eac047790d901fc584f53bbfb5d909b8ce88ded 100644
 --- a/codex-rs/core/src/test_support.rs
 +++ b/codex-rs/core/src/test_support.rs
-@@ -41,6 +41,54 @@ use crate::responses_metadata::subagent_metadata_kind;
- use crate::thread_manager;
- use crate::unified_exec;
-
+@@ -64,6 +64,54 @@ pub fn take_guardian_input_count(thread: &crate::CodexThread) -> Option<usize> {
+         .map(|accepted| accepted.0)
+ }
+ 
 +/// Opens a legacy rollout written before paginated admission became the local default.
 +pub async fn start_saved_legacy_thread(
 +    manager: &ThreadManager,

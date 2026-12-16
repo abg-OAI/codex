@@ -1,0 +1,33 @@
+diff --git a/codex-rs/core/src/saffron/promote_subagent.rs b/codex-rs/core/src/saffron/promote_subagent.rs
+index 463c6d2fbd9fd1defbc4424cce6d8d8e97d8494c..33d262197359a9040b22cc928fd4d6e8a2b74c36 100644
+--- a/codex-rs/core/src/saffron/promote_subagent.rs
++++ b/codex-rs/core/src/saffron/promote_subagent.rs
+@@ -101,7 +101,12 @@ impl Handler {
+             return Err(invalid("promote_subagent requires function arguments"));
+         };
+         let args: Args = parse_arguments(arguments)?;
+-        if invocation.turn.session_source.is_non_root_agent() {
++        if invocation
++            .step_context
++            .turn
++            .session_source
++            .is_non_root_agent()
++        {
+             return Err(invalid("only the owning root may promote a subagent"));
+         }
+         let manager = self
+@@ -114,12 +119,12 @@ impl Handler {
+             .resolve(
+                 session.thread_id(),
+                 None,
+-                &invocation.turn.session_source,
++                &invocation.step_context.turn.session_source,
+                 &args.target,
+             )
+             .await
+             .map_err(invalid)?;
+-        let root_source = invocation.turn.session_source.clone();
++        let root_source = invocation.step_context.turn.session_source.clone();
+         // Dropping the tool waiter must not abandon a saved fork before receipt reconciliation.
+         let result =
+             tokio::spawn(async move { promote(manager, session, root_source, source_id).await })

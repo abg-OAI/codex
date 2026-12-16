@@ -833,17 +833,6 @@ diff --git a/codex-rs/tui/src/app_server_session.rs b/codex-rs/tui/src/app_serve
 index a8bfde149187a942543942924b7aafa702735df3..d45ca8ec7d979ebc312c77686d48814a9761ad01 100644
 --- a/codex-rs/tui/src/app_server_session.rs
 +++ b/codex-rs/tui/src/app_server_session.rs
-@@ -1269,10 +1269,6 @@ impl AppServerSession {
-         self.managed_new_thread_defaults.as_ref()
-     }
-
--    pub(crate) fn supports_paginated_history(&self) -> bool {
--        self.history_support == ThreadHistorySupport::Paginated
--    }
--
-     /// Fetches the current account info without refreshing the auth token.
-     ///
-     /// Used by both `bootstrap` (to populate the initial UI) and `get_login_status`
 @@ -1778,17 +1774,15 @@ impl AppServerSession {
              .check_namespace(&self.request_handle, &config.cwd)
              .await?;
