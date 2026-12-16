@@ -29,7 +29,7 @@ pub use write_stdin::WriteStdinHandler;
 
 /// Terminal tools expose the unified-exec process ID as `session_id`.
 pub(crate) fn terminal_session_for_input(
-    invocation: &ToolInvocation,
+    invocation: &mut ToolInvocation,
 ) -> BoxFuture<'_, Result<ToolEnvironments, FunctionCallError>> {
     #[derive(Deserialize)]
     struct TerminalSessionArgs {
