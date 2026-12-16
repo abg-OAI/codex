@@ -1,0 +1,14 @@
+diff --git a/codex-rs/core/src/saffron/goal_supervisor/runtime.rs b/codex-rs/core/src/saffron/goal_supervisor/runtime.rs
+index 8fc286b2dc5d8b3a8652970b53aa0b8a4fdc8347..022d6269b497d631daf39938a4d5bfc6ea085ff0 100644
+--- a/codex-rs/core/src/saffron/goal_supervisor/runtime.rs
++++ b/codex-rs/core/src/saffron/goal_supervisor/runtime.rs
+@@ -749,7 +749,8 @@ async fn spawn_helper(
+                 turn_trigger: None,
+                 root_turn_id: None,
+                 inherited_client_metadata: Default::default(),
+-                environments: None,
++                // The helper acts on the goal and parent history; execution stays with the parent.
++                environments: Some(Default::default()),
+                 disabled_plugin_ids: None,
+                 multi_agent_v2_usage_hints: None,
+                 cyber_access_program: None,
