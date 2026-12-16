@@ -162,6 +162,7 @@ async fn read_fork_history(
             message: "fork lineage has no source segment".to_string(),
         })?;
     if !matches!(boundary, ForkBoundary::Latest) {
+        let _read = super::history_eviction_lock::read(store.config.sqlite.home()).await?;
         for segment in lineage
             .segments()
             .iter()
