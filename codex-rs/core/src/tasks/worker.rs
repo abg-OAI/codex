@@ -83,6 +83,7 @@ impl Session {
                     if !task_cancellation_token.is_cancelled()
                         && self.may_continue_sampling(&ctx).await
                         && !SamplingInterrupt::is_requested_for(self, &ctx).await
+                        && !crate::saffron::archive_self::terminal::pending(self, &ctx)
                         && self.input_queue.has_pending_input(&self.active_turn).await =>
                 {
                     output.mcp_startup_requirements
