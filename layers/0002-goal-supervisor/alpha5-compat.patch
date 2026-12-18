@@ -1,0 +1,40 @@
+diff --git a/codex-rs/app-server/src/request_processors/thread_lifecycle_tests.rs b/codex-rs/app-server/src/request_processors/thread_lifecycle_tests.rs
+index 934f511d414d2f698f028b926fb1c1476d65166e..28d23df820192024dbe2123cc67c3c5513d3b2b2 100644
+--- a/codex-rs/app-server/src/request_processors/thread_lifecycle_tests.rs
++++ b/codex-rs/app-server/src/request_processors/thread_lifecycle_tests.rs
+@@ -8,21 +8,23 @@ use super::*;
+ #[test]
+ fn observed_activity_restarts_ordinary_unload_timer() {
+     let delay = Duration::from_secs(30 * 60);
+-    let (_has_subscribers_tx, has_subscribers_rx) = watch::channel(false);
+-    let (_thread_status_tx, thread_status_rx) = watch::channel(ThreadStatus::Idle);
+     let idle_since = Instant::now() - delay;
+-    let mut unloading_state = UnloadingState {
+-        delay,
+-        has_subscribers_rx,
+-        has_subscribers: (false, idle_since),
+-        thread_status_rx,
+-        is_active: (false, idle_since),
+-    };
++    let (_subscribers_tx, subscribers) =
++        watch::channel((SubscriptionState::Unsubscribed, idle_since));
++    let (_thread_status_tx, thread_status_rx) = watch::channel(ThreadStatus::Idle);
++    let mut unloading_state = UnloadingState::new(delay, subscribers, thread_status_rx);
++    unloading_state.is_active.1 = idle_since;
+ 
+-    assert!(unloading_state.should_unload_now());
++    assert!(matches!(
++        unloading_state.due_policy(),
++        Some(ThreadEvictionPolicy::Standard)
++    ));
+     unloading_state.note_thread_activity_observed();
+-    assert!(!unloading_state.should_unload_now());
++    assert!(unloading_state.due_policy().is_none());
+ 
+     unloading_state.is_active.1 = idle_since;
+-    assert!(unloading_state.should_unload_now());
++    assert!(matches!(
++        unloading_state.due_policy(),
++        Some(ThreadEvictionPolicy::Standard)
++    ));
+ }
