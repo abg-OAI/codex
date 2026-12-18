@@ -18,6 +18,19 @@ index 2c7c74921bb3c32560ea9a824db4f7a42990fff0..73603429394d821aab4ee41f528db9f9
                  },
              },
          )
+diff --git a/codex-rs/core/src/thread_manager_tests.rs b/codex-rs/core/src/thread_manager_tests.rs
+index bdebf457f55d5bde5703d8fc2a85f7f4a67600f2..a00fc23cc3c2de17bde2c1bc2f2913bc029638a4 100644
+--- a/codex-rs/core/src/thread_manager_tests.rs
++++ b/codex-rs/core/src/thread_manager_tests.rs
+@@ -440,7 +440,7 @@ async fn assert_referenced_fork_checkpoint(completed: bool) {
+         .find(|item| item.item_id == "source-user")
+         .expect("inherited user summary");
+     assert!(
+-        std::str::from_utf8(&inherited_item.item_json)
++        serde_json::to_string(&inherited_item.payload)
+             .unwrap()
+             .contains("fork source message")
+     );
 diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
 index 92d14270bc3020c0546c2482538c449f6b808ef6..9be9d610a4bcc7af13ca33da407b14624f7d9488 100644
 --- a/codex-rs/rollout/src/recorder.rs

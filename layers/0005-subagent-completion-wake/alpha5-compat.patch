@@ -1,3 +1,16 @@
+diff --git a/codex-rs/core/src/tasks/completion_test_support.rs b/codex-rs/core/src/tasks/completion_test_support.rs
+index 56e5cee84283edb98a7d344a8cd76fdc8365c015..71b1c1004499de28c5e2ebdd711e0be3c3711ae6 100644
+--- a/codex-rs/core/src/tasks/completion_test_support.rs
++++ b/codex-rs/core/src/tasks/completion_test_support.rs
+@@ -28,7 +28,7 @@ impl SessionTask for CompletingTask {
+     }
+ 
+     async fn run(
+-        self: Arc<Self>,
++        self,
+         _session: Arc<Session>,
+         _turn_context: Arc<TurnContext>,
+         _input: Vec<TurnInput>,
 diff --git a/codex-rs/ext/guardian-v3/src/persistent.rs b/codex-rs/ext/guardian-v3/src/persistent.rs
 index b0ffea140eaf1d5d3586bca0be938933ad058195..3777a1f7ed145c6400a8d0d2335f03c06a7b07eb 100644
 --- a/codex-rs/ext/guardian-v3/src/persistent.rs

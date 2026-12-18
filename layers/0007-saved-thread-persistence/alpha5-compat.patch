@@ -1,3 +1,15 @@
+diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
+index a0a1d00f10b15d850c2cb25330b32e1ccbef2805..fa9457f24805c29426428fa88e1592c2b0246b7d 100644
+--- a/codex-rs/core/src/agent/control_tests.rs
++++ b/codex-rs/core/src/agent/control_tests.rs
+@@ -2566,6 +2566,7 @@ async fn ephemeral_sender_does_not_strip_saved_target_persistence() {
+             input: crate::AgentInput::Message {
+                 message: AgentMessage::Plaintext("wake the saved target".to_string()),
+                 mode: MessageDeliveryMode::QueueOnly,
++                source_response_id: None,
+                 source_tool_call_id: None,
+             },
+             start_options: TurnStartOptions {
 diff --git a/codex-rs/core/src/session/persistence_repair.rs b/codex-rs/core/src/session/persistence_repair.rs
 index 3c00451cef23a79591b4cd8f5e40d8099311065e..142280dec1da91262a82bb0f874e9748cd3ec192 100644
 --- a/codex-rs/core/src/session/persistence_repair.rs
