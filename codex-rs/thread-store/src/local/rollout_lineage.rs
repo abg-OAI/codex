@@ -155,9 +155,11 @@ async fn managed_ancestor_path(
     (codex_rollout::rollout_id_from_path(&path) == Some(rollout_id)).then_some(path)
 }
 
+#[derive(PartialEq, Eq)]
 struct RolloutBounds {
     standalone: bool,
     owner: ThreadId,
+    subagent_history_start_ordinal: Option<u64>,
     start_ordinal: u64,
     parent: Option<HistoryPosition>,
     hides_parent: bool,
@@ -343,6 +345,7 @@ impl RolloutBounds {
                         codex_protocol::protocol::SessionSource::SubAgent(_)
                     ),
                 owner: meta.meta.id,
+                subagent_history_start_ordinal: meta.meta.subagent_history_start_ordinal,
                 start_ordinal: 1,
                 parent: None,
                 hides_parent: false,
@@ -359,6 +362,7 @@ impl RolloutBounds {
         Ok(RolloutBounds {
             standalone: false,
             owner: meta.meta.id,
+            subagent_history_start_ordinal: meta.meta.subagent_history_start_ordinal,
             start_ordinal,
             parent: Some(base),
             hides_parent,

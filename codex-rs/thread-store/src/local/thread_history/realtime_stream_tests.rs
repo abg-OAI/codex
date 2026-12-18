@@ -20,6 +20,7 @@ async fn single_segment_page(
         home.path(),
         params,
         &RealtimeSnapshot {
+            _eviction_lock: None,
             head,
             projected_end,
             ranges: vec![RealtimeRange {
