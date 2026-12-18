@@ -23,3 +23,44 @@ index b0ffea140eaf1d5d3586bca0be938933ad058195..3777a1f7ed145c6400a8d0d2335f03c0
              })
              .now_or_never();
          let outcome = match &submission {
+diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
+index fa9457f24805c29426428fa88e1592c2b0246b7d..86a3dab56506850bfe53cdcbfe8848e13a554199 100644
+--- a/codex-rs/core/src/agent/control_tests.rs
++++ b/codex-rs/core/src/agent/control_tests.rs
+@@ -1405,6 +1405,23 @@ async fn check_queued_trigger_retains_nested_ancestors(end: ActiveRecipientEnd)
+             },
+         )
+         .await;
++    // The task runner publishes TurnStarted asynchronously after installing the task.
++    // Observe this turn before queuing mail so only a successor can start afterward.
++    timeout(Duration::from_secs(5), async {
++        loop {
++            let event = worker_thread
++                .next_event()
++                .await
++                .expect("worker event stream should stay open");
++            if let EventMsg::TurnStarted(start) = event.msg
++                && start.turn_id == worker_turn.sub_id
++            {
++                break;
++            }
++        }
++    })
++    .await
++    .expect("controlled worker turn should start");
+     let tester_path = worker_path.join("tester").expect("tester path");
+     control
+         .send_terminal_inter_agent_communication(
+@@ -1455,12 +1472,6 @@ async fn check_queued_trigger_retains_nested_ancestors(end: ActiveRecipientEnd)
+                 .await;
+         }
+         ActiveRecipientEnd::Shutdown => {
+-            for _ in 0..worker_thread.queued_event_count() {
+-                worker_thread
+-                    .next_event()
+-                    .await
+-                    .expect("preexisting worker event should be readable");
+-            }
+             worker_thread
+                 .submit(Op::Shutdown {})
+                 .await
