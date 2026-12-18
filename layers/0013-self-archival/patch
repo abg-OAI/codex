@@ -243,14 +243,14 @@ index 4e20b01e6bf07b93f69f5ea8c8cc486781dc7645..cc1accf85e435669cd3c9a7da027abef
      }
 
 diff --git a/codex-rs/core/src/session/turn.rs b/codex-rs/core/src/session/turn.rs
-index 1cc29b478b8fa30f5505f3f753cc81b35ffe089e..ecf90978022fd5ef146ab949c09f7be0b2c829fb 100644
+index 9c2db421ef9a4e4c62a008268366df9d4957d2cb..bb94615eeb939dff81a3f88bd3d7785090952b82 100644
 --- a/codex-rs/core/src/session/turn.rs
 +++ b/codex-rs/core/src/session/turn.rs
-@@ -662,29 +662,62 @@ pub(crate) async fn run_turn(
+@@ -715,19 +715,29 @@ pub(crate) async fn run_turn(
                  .instrument(trace_span!("run_turn.prepare_sampling_request_input"))
                  .await;
  
--            let Some((output, notifications)) = run_sampling_request(
+-            let Some((mut output, notifications)) = run_sampling_request(
 -                Arc::clone(&sess),
 -                Arc::clone(&step_context),
 -                Arc::clone(&turn_context.extension_data),
@@ -283,12 +283,15 @@ index 1cc29b478b8fa30f5505f3f753cc81b35ffe089e..ecf90978022fd5ef146ab949c09f7be0
 +                sess.check_rollout_budget()?;
 +                return Ok(std::ops::ControlFlow::Break(()));
 +            };
-+            let Some((output, notifications)) = sampling else {
++            let Some((mut output, notifications)) = sampling else {
 +                return Ok(std::ops::ControlFlow::Continue(None));
              };
              let has_final_answer =
                  !output.mailbox_preempted && output.last_agent_message.final_answer.is_some();
-             let next = work.accept_response(has_final_answer)?;
+@@ -740,12 +750,35 @@ pub(crate) async fn run_turn(
+                 }
+                 turn_context.turn_metadata_state.sampling.accept(result);
+             }
 -            Ok(Some((output, notifications, next)))
 +            Ok(std::ops::ControlFlow::Continue(Some((
 +                output,
@@ -367,10 +370,10 @@ index 62ed444935cc4f53fe51e9a18dbbfa68f520bba3..7856f1ca259aeaa32c426a61b54e6b92
              restored_turn_routing: None,
              auto_compact_window: AutoCompactWindow::new_with_ids(auto_compact_window_ids),
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index eae2d62f422c4b833f9c42ee07270feff3203bca..e15d0b7d0a2d296d4687b28254c8b4be1a7c5b20 100644
+index d68e08cf22007681627640b25eb4c19ba14a10b7..b8483f6770b54ce28119b73f88d0975d7830e500 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
-@@ -978,7 +978,10 @@ impl Session {
+@@ -845,7 +845,10 @@ impl Session {
                  .sampling_interrupt
                  .as_ref()
                  .is_some_and(SamplingInterrupt::is_requested);
@@ -382,7 +385,7 @@ index eae2d62f422c4b833f9c42ee07270feff3203bca..e15d0b7d0a2d296d4687b28254c8b4be
                  let state = active_turn.turn_state.lock().await;
                  if state.accepts_mailbox_delivery_for_current_turn()
                      && !state.pending_input.is_empty()
-@@ -1265,16 +1268,25 @@ impl Session {
+@@ -1140,16 +1143,25 @@ impl Session {
          }
          drop(outcome_handoff);
          drop(ancestor_turn_retention_guard);
@@ -406,23 +409,23 @@ index eae2d62f422c4b833f9c42ee07270feff3203bca..e15d0b7d0a2d296d4687b28254c8b4be
 +        {
              warn!("failed to flush rollout after emitting terminal turn event: {err}");
          }
--        if cleared_active_turn {
-+        if cleared_active_turn && !archival_handoff {
+-        if cleared_active_turn || recheck_deferred_mail {
++        if (cleared_active_turn || recheck_deferred_mail) && !archival_handoff {
              self.maybe_start_turn_for_pending_work().await;
          }
          None
-diff --git a/codex-rs/core/src/tasks/regular.rs b/codex-rs/core/src/tasks/regular.rs
-index aafe10b854264a71c4ea7e3a0280ff9f572f74a2..0861900f7f1c3ba8325cede8397b74fa855948a1 100644
---- a/codex-rs/core/src/tasks/regular.rs
-+++ b/codex-rs/core/src/tasks/regular.rs
-@@ -166,6 +166,7 @@ impl RegularTask {
-                 if ctx.terminal_error.lock().await.is_some()
-                     || sess.work_budget().is_exhausted()
-                     || SamplingInterrupt::is_requested_for(&sess, &ctx).await
-+                    || crate::saffron::archive_self::terminal::pending(&sess, &ctx)
-                     || !sess.input_queue.has_pending_input(&sess.active_turn).await
+diff --git a/codex-rs/core/src/tasks/worker.rs b/codex-rs/core/src/tasks/worker.rs
+index ed6ff2b95dfdf8f1e314e09771c12e6a44d588f6..b2e2f2fe59c0992a1666dac1ae8b78922d89292b 100644
+--- a/codex-rs/core/src/tasks/worker.rs
++++ b/codex-rs/core/src/tasks/worker.rs
+@@ -83,6 +83,7 @@ impl Session {
+                     if !task_cancellation_token.is_cancelled()
+                         && self.may_continue_sampling(&ctx).await
+                         && !SamplingInterrupt::is_requested_for(self, &ctx).await
++                        && !crate::saffron::archive_self::terminal::pending(self, &ctx)
+                         && self.input_queue.has_pending_input(&self.active_turn).await =>
                  {
-                     return Ok(Some(RegularTaskOutput {
+                     output.mcp_startup_requirements
 diff --git a/codex-rs/core/src/tools/parallel.rs b/codex-rs/core/src/tools/parallel.rs
 index 3d1a6018196ee20d0fa008dbdab82a2aa78e6591..72bc7e93b22f1c917d3295700fcc5d74642315d3 100644
 --- a/codex-rs/core/src/tools/parallel.rs

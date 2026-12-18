@@ -478,28 +478,68 @@ index a8d1e66e1c7748a723ff35bf895b89983695c3be..269c23be0118c03eac8059ab72dd9b0d
  pub(super) mod turn_sources;
  
 diff --git a/codex-rs/thread-store/src/local/thread_history/read.rs b/codex-rs/thread-store/src/local/thread_history/read.rs
-index acec4fcbdcd6c002086c06f8f35d12d7e9ccc638..0c689dd8d4e85383043be30b46763309cf29d482 100644
+index bdb57e317e84f65255c3f535c4ad260ebc50488c..de711038011464ec85695fafa53cc3d2a2d73d6c 100644
 --- a/codex-rs/thread-store/src/local/thread_history/read.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/read.rs
-@@ -61,6 +61,7 @@ pub(super) struct StoredTurnRow {
+@@ -68,6 +68,7 @@ pub(super) struct StoredTurnRow {
      pub first_user_item_id: Option<String>,
      pub final_agent_item_id: Option<String>,
      pub summary_items: Vec<StoredThreadItem>,
 +    terminal_without_start: bool,
  }
-
+ 
  #[derive(sqlx_macros::FromRow)]
-@@ -127,6 +128,9 @@ pub(in crate::local) async fn list_turns(
+@@ -155,8 +156,11 @@ pub(in crate::local) async fn list_turns(
+     }
+     let mut turns = Vec::with_capacity(page.rows.len());
      for turn in page.rows {
-         let items = match params.items_view {
-             StoredTurnItemsView::NotLoaded => Vec::new(),
+-        let (ordinal, items) = match params.items_view {
+-            StoredTurnItemsView::NotLoaded => (None, Vec::new()),
++        let (ordinals, items) = match params.items_view {
++            StoredTurnItemsView::NotLoaded => (Vec::new(), Vec::new()),
 +            StoredTurnItemsView::Summary if turn.terminal_without_start => {
-+                super::split_turn_summary::load(pool, &mut lineage, &turn).await?
++                super::split_turn_summary::load(pool, &mut lineage, &turn).await?.into_iter().unzip()
 +            }
              StoredTurnItemsView::Summary
                  if matches!(turn.status, StoredTurnStatus::Interrupted)
                      && turn.first_user_item_id.is_none()
-@@ -334,6 +338,8 @@ pub(super) fn stored_turn_row(row: sqlx::sqlite::SqliteRow) -> ThreadStoreResult
+@@ -164,10 +168,11 @@ pub(in crate::local) async fn list_turns(
+             {
+                 // Synthetic fork-boundary rows are interrupted without local summary IDs.
+                 // Load their summary from the earliest visible source turn.
+-                load_inherited_summary_items(pool, &mut lineage, &turn).await?
++                let (ordinal, items) = load_inherited_summary_items(pool, &mut lineage, &turn).await?;
++                (vec![ordinal; items.len()], items)
+             }
+             StoredTurnItemsView::Summary => (
+-                u64::try_from(turn.position.rollout_ordinal).ok(),
++                vec![u64::try_from(turn.position.rollout_ordinal).ok(); turn.summary_items.len()],
+                 turn.summary_items,
+             ),
+         };
+@@ -185,7 +190,7 @@ pub(in crate::local) async fn list_turns(
+             None
+         };
+         turns.push((
+-            ordinal,
++            ordinals,
+             StoredTurn {
+                 metadata_position: turn.metadata_position,
+                 cursor,
+@@ -204,11 +209,7 @@ pub(in crate::local) async fn list_turns(
+     }
+     let items = turns
+         .iter_mut()
+-        .flat_map(|(ordinal, turn)| {
+-            turn.items
+-                .iter_mut()
+-                .map(move |item| (*ordinal, &mut item.payload))
+-        })
++        .flat_map(|(ordinals, turn)| ordinals.iter().copied().zip(turn.items.iter_mut().map(|item| &mut item.payload)))
+         .collect::<Vec<_>>();
+     hydrate_projected_payloads(
+         store,
+@@ -469,6 +470,8 @@ pub(super) fn stored_turn_row(row: sqlx::sqlite::SqliteRow) -> ThreadStoreResult
          duration_ms: row.try_get("duration_ms")?,
          first_user_item_id: row.try_get("first_user_item_id")?,
          final_agent_item_id: row.try_get("final_agent_item_id")?,
@@ -508,10 +548,10 @@ index acec4fcbdcd6c002086c06f8f35d12d7e9ccc638..0c689dd8d4e85383043be30b46763309
          summary_items: Vec::new(),
      })
  }
-@@ -425,7 +431,9 @@ pub(super) fn stored_thread_item_row(
+@@ -560,7 +563,9 @@ pub(super) fn stored_thread_item_row(
      })
  }
-
+ 
 -fn stored_thread_item(row: sqlx::sqlite::SqliteRow) -> ThreadStoreResult<StoredThreadItem> {
 +pub(super) fn stored_thread_item(
 +    row: sqlx::sqlite::SqliteRow,

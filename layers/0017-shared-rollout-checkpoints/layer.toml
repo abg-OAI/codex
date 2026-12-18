@@ -53,3 +53,7 @@ file = "refresh-2.patch"
 [[operation]]
 [operation.patch]
 file = "refresh-3.patch"
+
+[[operation]]
+[operation.patch]
+file = "alpha5-compat.patch"

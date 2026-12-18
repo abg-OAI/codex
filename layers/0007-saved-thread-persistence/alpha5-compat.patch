@@ -1,0 +1,52 @@
+diff --git a/codex-rs/app-server/src/message_processor_tracing_tests.rs b/codex-rs/app-server/src/message_processor_tracing_tests.rs
+index 1db92d059c8f5dcb99a607e71b08ef9d1fb4416f..3cc907e4e68f72d3272653dec6dc7dcbadab9206 100644
+--- a/codex-rs/app-server/src/message_processor_tracing_tests.rs
++++ b/codex-rs/app-server/src/message_processor_tracing_tests.rs
+@@ -145,8 +145,7 @@ impl TracingHarness {
+         .await?;
+         let state_db = crate::init_sqlite_state_db_with_fresh_start_on_corruption(&config)
+             .await?
+-            .state_db
+-            .expect("initialized isolated SQLite state");
++            .state_db;
+         let (processor, outgoing_rx) =
+             build_test_processor_with_state_db(config, auth_manager, Some(state_db)).await;
+         Self::from_processor(server, codex_home, processor, outgoing_rx).await
+diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
+index a0a1d00f10b15d850c2cb25330b32e1ccbef2805..fa9457f24805c29426428fa88e1592c2b0246b7d 100644
+--- a/codex-rs/core/src/agent/control_tests.rs
++++ b/codex-rs/core/src/agent/control_tests.rs
+@@ -2566,6 +2566,7 @@ async fn ephemeral_sender_does_not_strip_saved_target_persistence() {
+             input: crate::AgentInput::Message {
+                 message: AgentMessage::Plaintext("wake the saved target".to_string()),
+                 mode: MessageDeliveryMode::QueueOnly,
++                source_response_id: None,
+                 source_tool_call_id: None,
+             },
+             start_options: TurnStartOptions {
+diff --git a/codex-rs/core/src/session/persistence_repair.rs b/codex-rs/core/src/session/persistence_repair.rs
+index 3c00451cef23a79591b4cd8f5e40d8099311065e..142280dec1da91262a82bb0f874e9748cd3ec192 100644
+--- a/codex-rs/core/src/session/persistence_repair.rs
++++ b/codex-rs/core/src/session/persistence_repair.rs
+@@ -115,12 +115,7 @@ impl Session {
+             include_archived: true,
+             metadata: ThreadPersistenceMetadata {
+                 cwd: Some(state.session_configuration.cwd().to_path_buf()),
+-                model_provider: config.model_provider_id.clone(),
+-                memory_mode: if config.memories.generate_memories {
+-                    ThreadMemoryMode::Enabled
+-                } else {
+-                    ThreadMemoryMode::Disabled
+-                },
++                ..config.thread_persistence_metadata()
+             },
+         };
+         let mut guard = LiveThreadInitGuard::default();
+@@ -436,5 +431,7 @@ fn recovery_turn_item(
+         name,
+         namespace,
+         output,
++        kind: None,
++        is_steer: false,
+     }))
+ }

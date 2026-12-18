@@ -114,24 +114,25 @@ index 069460b16c0c38aa9c84d32a827e266766943e0a..286ff596eafa1351a3ed7b65aec7df05
              .await
      }
 diff --git a/codex-rs/core/src/agent/control/api.rs b/codex-rs/core/src/agent/control/api.rs
-index f49c9fb9bfa6b2ed7c560e0c6f844cbf65b302f9..034359bcb7844f13c9e0521467964377951a4017 100644
+index f9d088fcb8b54067524c3f4bdd063b32d8124f6f..57b784d7a5b1324c6fec51e6236a3bd4aafbe7a6 100644
 --- a/codex-rs/core/src/agent/control/api.rs
 +++ b/codex-rs/core/src/agent/control/api.rs
-@@ -338,10 +338,10 @@ impl AgentControl for LocalAgentControl {
+@@ -349,11 +349,11 @@ impl AgentControl for LocalAgentControl {
      fn turn_finished<'a>(
          &'a self,
          outcome: AgentTurnOutcome,
 -        version: MultiAgentVersion,
 +        _version: MultiAgentVersion,
+         response_id: Option<String>,
          trace: &'a ThreadTraceContext,
      ) -> BoxFuture<'a, ()> {
--        Box::pin(self.notify_parent_of_terminal_turn(outcome, version, trace))
-+        Box::pin(self.notify_parent_of_terminal_turn(outcome, trace))
+-        Box::pin(self.notify_parent_of_terminal_turn(outcome, version, response_id, trace))
++        Box::pin(self.notify_parent_of_terminal_turn(outcome, response_id, trace))
      }
-
+ 
      fn service_tier(&self) -> Option<String> {
 diff --git a/codex-rs/core/src/agent/control/completion.rs b/codex-rs/core/src/agent/control/completion.rs
-index c095698b6ac74ced0b76473bb81f7ebbc1404c58..432fec0e3458b1e7fc83675f3c90355f45c0329d 100644
+index 9944de93f557672b7244dcb913fe77b7bbf80a43..3e1e45bff63ac1d5d8251798778a1c8767b8ca37 100644
 --- a/codex-rs/core/src/agent/control/completion.rs
 +++ b/codex-rs/core/src/agent/control/completion.rs
 @@ -1,4 +1,4 @@
@@ -140,7 +141,7 @@ index c095698b6ac74ced0b76473bb81f7ebbc1404c58..432fec0e3458b1e7fc83675f3c90355f
  //!
  //! Sessions capture terminal state; the controller owns routing and triggering delivery.
  //! Unconsumed results remain available to the source writer through graceful suspension.
-@@ -17,7 +17,6 @@ use codex_protocol::items::SubAgentActivityItem;
+@@ -18,7 +18,6 @@ use codex_protocol::items::SubAgentActivityItem;
  use codex_protocol::protocol::AgentStatus;
  use codex_protocol::protocol::CodexErrorInfo;
  use codex_protocol::protocol::InterAgentCommunication;
@@ -148,17 +149,17 @@ index c095698b6ac74ced0b76473bb81f7ebbc1404c58..432fec0e3458b1e7fc83675f3c90355f
  use codex_protocol::protocol::SessionSource;
  use codex_protocol::protocol::SubAgentActivityKind;
  use codex_protocol::protocol::SubAgentSource;
-@@ -30,7 +29,6 @@ impl LocalAgentControl {
+@@ -31,7 +30,6 @@ impl LocalAgentControl {
      pub(crate) async fn notify_parent_of_terminal_turn(
          &self,
          outcome: AgentTurnOutcome,
 -        version: MultiAgentVersion,
+         completed_response_id: Option<String>,
          trace: &ThreadTraceContext,
      ) {
-         let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-@@ -94,8 +92,6 @@ impl LocalAgentControl {
+@@ -96,8 +94,6 @@ impl LocalAgentControl {
          }
-
+ 
          let message = match (&status, outcome.error_info) {
 -            // V3 workers report successful results themselves.
 -            (AgentStatus::Completed(_), _) if version == MultiAgentVersion::V3 => return,

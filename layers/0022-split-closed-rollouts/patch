@@ -95,13 +95,13 @@ index 3d59035b44005d4bea4d33ec0e3737d54b9c9209..a9f2bae4a21863d8461e3dae2a7d24d4
  tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
  uuid = { workspace = true }
 diff --git a/codex-rs/thread-store/src/lib.rs b/codex-rs/thread-store/src/lib.rs
-index 6cef8653e37fdea7871937abe8762d5f415fc4ee..1589cf08b35134a182703852dde4454ecab2230f 100644
+index e9ef021c2e6f4ef27185479da8707de863e8f9ee..c94d036baf1898717e7e1eac54820860e04969d4 100644
 --- a/codex-rs/thread-store/src/lib.rs
 +++ b/codex-rs/thread-store/src/lib.rs
-@@ -36,6 +36,7 @@ pub use in_memory::InMemoryThreadStore;
- pub use in_memory::InMemoryThreadStoreCalls;
+@@ -37,6 +37,7 @@ pub use in_memory::InMemoryThreadStoreCalls;
  pub use live_thread::LiveThread;
  pub use live_thread::LiveThreadInitGuard;
+ pub use local::ImageHydration;
 +pub use local::ColdSplitOutcome;
  pub use local::LocalThreadStore;
  pub use local::LocalThreadStoreConfig;

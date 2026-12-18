@@ -1,0 +1,13 @@
+diff --git a/codex-rs/core/src/saffron/promote_subagent/tests.rs b/codex-rs/core/src/saffron/promote_subagent/tests.rs
+index 40be6cb211bb726df48cb09d228cf3471a5154e4..abca42664ad2c4c757d2edee25cbd0dfa0d5498e 100644
+--- a/codex-rs/core/src/saffron/promote_subagent/tests.rs
++++ b/codex-rs/core/src/saffron/promote_subagent/tests.rs
+@@ -295,7 +295,7 @@ async fn saved_conversation(thread: &CodexThread) -> anyhow::Result<Vec<serde_js
+                 "created_at_ms": item.created_at_ms,
+                 "started_at_ms": item.started_at_ms,
+                 "completed_at_ms": item.completed_at_ms,
+-                "item": serde_json::from_slice::<serde_json::Value>(&item.item_json)?,
++                "item": item.payload,
+             }));
+         }
+         cursor = page.next_cursor;

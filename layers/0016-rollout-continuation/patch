@@ -1,5 +1,5 @@
 diff --git a/codex-rs/thread-store/src/local/mod.rs b/codex-rs/thread-store/src/local/mod.rs
-index 529f932214f81563d29647915074c1aa9f684362..877ef24e16c230bf7c593127e13301a4a910c1d9 100644
+index b39daaa7573954b886ec50f6df865446d17c994f..f4a0a4874ce86d96d8afa5ced0dfac6b63aa87e1 100644
 --- a/codex-rs/thread-store/src/local/mod.rs
 +++ b/codex-rs/thread-store/src/local/mod.rs
 @@ -13,6 +13,7 @@ mod pending_thread_metadata;
@@ -7,9 +7,9 @@ index 529f932214f81563d29647915074c1aa9f684362..877ef24e16c230bf7c593127e13301a4
  mod read_thread;
  mod revert_thread;
 +mod rollout_continuation;
+ mod rollout_image_hydration;
  mod rollout_migration;
  // This lands before the reader PRs that consume the shared lineage resolver.
- #[allow(dead_code)]
 diff --git a/codex-rs/thread-store/src/local/revert_thread.rs b/codex-rs/thread-store/src/local/revert_thread.rs
 index 7f757ab4f3d58f33ddce000ee0c33290b4489c60..e002398d5383ee882550502f9cb24a82beaad76c 100644
 --- a/codex-rs/thread-store/src/local/revert_thread.rs
