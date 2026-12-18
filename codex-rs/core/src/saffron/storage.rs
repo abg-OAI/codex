@@ -5,6 +5,9 @@
 //! module owns the complete storage contract so upstream integration points
 //! need only provide the configured SQLite home.
 
+mod promotions;
+pub(super) use promotions::{CompletedAgent, Promotion, PromotionPhase};
+
 use std::sync::LazyLock;
 
 use codex_protocol::ThreadId;
