@@ -1,5 +1,5 @@
 diff --git a/codex-rs/rollout/src/metadata.rs b/codex-rs/rollout/src/metadata.rs
-index 9b2e907751e65f3a20f571ac346eff1c13918c22..ae39e17a782cff62f711ebd90517a7bc7577ef3f 100644
+index 70921e719d5a9cca85141806644f7033f6c08fc3..ae39e17a782cff62f711ebd90517a7bc7577ef3f 100644
 --- a/codex-rs/rollout/src/metadata.rs
 +++ b/codex-rs/rollout/src/metadata.rs
 @@ -147,23 +147,43 @@ pub async fn extract_metadata_from_rollout(
@@ -7,7 +7,7 @@ index 9b2e907751e65f3a20f571ac346eff1c13918c22..ae39e17a782cff62f711ebd90517a7bc
      default_provider: &str,
  ) -> anyhow::Result<ExtractionOutcome> {
 -    let (items, _thread_id, parse_errors) =
--        RolloutRecorder::load_rollout_items(rollout_path).await?;
+-        RolloutRecorder::load_stored_items(rollout_path).await?;
 -    if items.is_empty() {
 -        return Err(anyhow::anyhow!(
 -            "empty session file: {}",
@@ -137,10 +137,10 @@ index c6b4ce3deb29c1be8b625230ce8e1bb68cfa31f5..3c2af9c8017a87dbc16fd617e5a75807
  fn builder_from_items_falls_back_to_filename() {
      let dir = tempdir().expect("tempdir");
 diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
-index f7ba39350e52e554ae4470af624320b2e4b44652..787ce06e42504d356b9b38770c24d154c729113d 100644
+index e02dded08dca812b206e276145898484e5ef4b1c..d3403dade3361a3ecdec3d180abda8d78fdc84f9 100644
 --- a/codex-rs/rollout/src/recorder.rs
 +++ b/codex-rs/rollout/src/recorder.rs
-@@ -1203,9 +1203,29 @@ impl RolloutRecorder {
+@@ -1299,9 +1299,29 @@ impl RolloutRecorder {
          path: &Path,
      ) -> std::io::Result<(Vec<RolloutItem>, Option<ThreadId>, usize)> {
          trace!("Resuming rollout from {path:?}");
@@ -172,7 +172,7 @@ index f7ba39350e52e554ae4470af624320b2e4b44652..787ce06e42504d356b9b38770c24d154
              let mut thread_id: Option<ThreadId> = None;
              let mut parse_errors = 0usize;
              let mut saw_non_empty_line = false;
-@@ -1218,7 +1238,10 @@ impl RolloutRecorder {
+@@ -1314,7 +1334,10 @@ impl RolloutRecorder {
                  let mut value: Value = match serde_json::from_str(&line) {
                      Ok(value) => value,
                      Err(e) => {
@@ -184,7 +184,7 @@ index f7ba39350e52e554ae4470af624320b2e4b44652..787ce06e42504d356b9b38770c24d154
                          parse_errors = parse_errors.saturating_add(1);
                          continue;
                      }
-@@ -1251,19 +1274,15 @@ impl RolloutRecorder {
+@@ -1347,19 +1370,15 @@ impl RolloutRecorder {
                  {
                      thread_id = Some(session_meta_line.meta.id);
                  }
@@ -208,11 +208,11 @@ index f7ba39350e52e554ae4470af624320b2e4b44652..787ce06e42504d356b9b38770c24d154
          })
          .await?;
          ensure_checkpoint_complete(path)?;
-@@ -2344,24 +2363,15 @@ async fn resume_candidate_matches_cwd(
+@@ -2609,24 +2628,15 @@ async fn resume_candidate_matches_cwd(
          return true;
      }
  
--    if let Ok((items, _, _)) = RolloutRecorder::load_rollout_items(rollout_path).await
+-    if let Ok((items, _, _)) = RolloutRecorder::load_stored_items(rollout_path).await
 -        && let Some(latest_turn_context_cwd) = items.iter().rev().find_map(|item| match item {
 -            RolloutItem::TurnContext(turn_context) => Some(&turn_context.cwd),
 -            RolloutItem::DynamicToolsUpdated { .. }

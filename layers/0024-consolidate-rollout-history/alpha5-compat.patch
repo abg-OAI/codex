@@ -1,0 +1,13 @@
+diff --git a/codex-rs/thread-store/src/local/live_writer/segments/tests/archive.rs b/codex-rs/thread-store/src/local/live_writer/segments/tests/archive.rs
+index 3b5c1f852508e3660dedf03532c562ddd672c82a..c42d4988a5a1d81bf3516fba0cffee3777ee9139 100644
+--- a/codex-rs/thread-store/src/local/live_writer/segments/tests/archive.rs
++++ b/codex-rs/thread-store/src/local/live_writer/segments/tests/archive.rs
+@@ -30,7 +30,7 @@ async fn consolidated_history_keeps_completed_turns_and_older_fork_cutoffs()
+             let items: Vec<serde_json::Value> = turn
+                 .items
+                 .iter()
+-                .map(|item| serde_json::from_slice(&item.item_json))
++                .map(|item| serde_json::to_value(&item.payload))
+                 .collect::<Result<_, _>>()?;
+             assert_eq!(items.len(), 2);
+             assert_eq!(items[0]["content"][0]["text"], format!("question {label}"));

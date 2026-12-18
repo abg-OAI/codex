@@ -1,0 +1,12 @@
+diff --git a/codex-rs/ext/guardian-v3/src/persistent.rs b/codex-rs/ext/guardian-v3/src/persistent.rs
+index b0ffea140eaf1d5d3586bca0be938933ad058195..3777a1f7ed145c6400a8d0d2335f03c06a7b07eb 100644
+--- a/codex-rs/ext/guardian-v3/src/persistent.rs
++++ b/codex-rs/ext/guardian-v3/src/persistent.rs
+@@ -126,6 +126,7 @@ impl PostRecipient {
+             .submit(Op::InterAgentCommunication {
+                 communication,
+                 start_options: TurnStartOptions::default(),
++                accepted: None,
+             })
+             .now_or_never();
+         let outcome = match &submission {

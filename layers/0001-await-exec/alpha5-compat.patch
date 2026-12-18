@@ -1,0 +1,61 @@
+diff --git a/codex-rs/core/src/unified_exec/process_manager/interaction.rs b/codex-rs/core/src/unified_exec/process_manager/interaction.rs
+index 190c4e2f5c22b13316b6be9b8e43f1b534d74c17..1d20faa648376efb708e11bb54234a962f1ab419 100644
+--- a/codex-rs/core/src/unified_exec/process_manager/interaction.rs
++++ b/codex-rs/core/src/unified_exec/process_manager/interaction.rs
+@@ -275,7 +275,7 @@ impl ProcessInteraction<'_> {
+                 )
+                 .await
+                 {
+-                    self.manager.release_process_id(self.process_id).await;
++                    self.manager.release_process(self.process_id, &self.process).await;
+                     return Err(fail_process_with_message(self.process.as_ref(), message));
+                 }
+                 exit_cleanup_finished = true;
+@@ -316,7 +316,9 @@ impl ProcessInteraction<'_> {
+ 
+             let exit_code = self.process.exit_code();
+             let process_id = if has_exited {
+-                store.remove(self.process_id);
++                if let Some(entry) = store.processes.remove(&self.process_id) {
++                    super::unregister_network_approval_for_entry(&entry);
++                }
+                 None
+             } else {
+                 Some(self.process_id)
+@@ -345,13 +347,13 @@ impl ProcessInteraction<'_> {
+             .is_some_and(DeferredNetworkApproval::is_cancelled)
+         {
+             let message = network_denial_message(self.network_approval.take());
+-            self.manager.release_process_id(self.process_id).await;
++            self.manager.release_process(self.process_id, &self.process).await;
+             return Err(fail_process_with_message(self.process.as_ref(), message));
+         }
+ 
+         if let Some(message) = self.process.failure_message() {
+             let finish_result = finish_network_approval(self.network_approval.take());
+-            self.manager.release_process_id(self.process_id).await;
++            self.manager.release_process(self.process_id, &self.process).await;
+             if let Err(message) = finish_result {
+                 return Err(fail_process_with_message(self.process.as_ref(), message));
+             }
+diff --git a/codex-rs/core/src/unified_exec/process_manager/interaction_tests.rs b/codex-rs/core/src/unified_exec/process_manager/interaction_tests.rs
+index 11e55f1ba1402c2d239b19949e28ac87e6d484de..c15502f3dcb00a9d77d70d2167ee386b7e3663cb 100644
+--- a/codex-rs/core/src/unified_exec/process_manager/interaction_tests.rs
++++ b/codex-rs/core/src/unified_exec/process_manager/interaction_tests.rs
+@@ -28,7 +28,6 @@ async fn manager_with_live_process() -> (UnifiedExecProcessManager, Arc<UnifiedE
+         .await,
+     );
+     let mut store = manager.process_store.lock().await;
+-    store.reserved_process_ids.insert(PROCESS_ID);
+     store.processes.insert(
+         PROCESS_ID,
+         ProcessEntry {
+@@ -70,7 +69,7 @@ async fn acquisition_timeout_rejects_a_removed_process() {
+         manager.begin_process_interaction(PROCESS_ID, Some(deadline)),
+         async {
+             tokio::task::yield_now().await;
+-            manager.process_store.lock().await.remove(PROCESS_ID)
++            manager.process_store.lock().await.processes.remove(&PROCESS_ID)
+         }
+     );
+     drop(interaction_guard);

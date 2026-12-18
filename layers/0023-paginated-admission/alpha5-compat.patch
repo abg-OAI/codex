@@ -1,0 +1,47 @@
+diff --git a/codex-rs/app-server/src/message_processor_saved_thread_persistence_tests.rs b/codex-rs/app-server/src/message_processor_saved_thread_persistence_tests.rs
+index fc0a38d534b69a724b90c1351cfcd069b49b549a..ab2f22eeb268904d92af13e3f75878d536532c27 100644
+--- a/codex-rs/app-server/src/message_processor_saved_thread_persistence_tests.rs
++++ b/codex-rs/app-server/src/message_processor_saved_thread_persistence_tests.rs
+@@ -169,6 +169,7 @@ async fn exercise_saved_thread_repair(history_mode: ThreadHistoryMode) -> Result
+                 cwd: Some(config.cwd.to_path_buf()),
+                 model_provider: config.model_provider_id.clone(),
+                 memory_mode: ThreadMemoryMode::Disabled,
++                rollout_image_mode: Default::default(),
+             },
+         },
+         None,
+diff --git a/codex-rs/external-agent-migration/src/sessions/append.rs b/codex-rs/external-agent-migration/src/sessions/append.rs
+index ee0355b265f4541cee801383e7541be5ff31d196..cb535f62dc69d8aecad7c8e3142a5cd233e0e4ee 100644
+--- a/codex-rs/external-agent-migration/src/sessions/append.rs
++++ b/codex-rs/external-agent-migration/src/sessions/append.rs
+@@ -1,5 +1,3 @@
+-use codex_protocol::protocol::ThreadHistoryMode;
+-use codex_thread_store::LocalThreadStore;
+ use std::path::Path;
+ 
+ use super::export::EXTERNAL_SESSION_IMPORTED_MARKER;
+@@ -8,10 +6,12 @@ use codex_core::ThreadManager;
+ use codex_protocol::ThreadId;
+ use codex_protocol::models::ResponseItem;
+ use codex_protocol::protocol::EventMsg;
++use codex_protocol::protocol::ThreadHistoryMode;
+ use codex_protocol::protocol::ThreadMemoryMode;
+ use codex_rollout::RolloutImageMode;
+ use codex_rollout::RolloutItem;
+ use codex_thread_store::AppendThreadItemsParams;
++use codex_thread_store::LocalThreadStore;
+ use codex_thread_store::ReadThreadParams;
+ use codex_thread_store::ResumeThreadParams;
+ use codex_thread_store::ThreadPersistenceMetadata;
+diff --git a/codex-rs/tui/src/app_server_session.rs b/codex-rs/tui/src/app_server_session.rs
+index 5a7a631843ebf4b80e28b8256892a35809adcd88..aab8276b232dee89a8962ba6dfb2419946285a6c 100644
+--- a/codex-rs/tui/src/app_server_session.rs
++++ b/codex-rs/tui/src/app_server_session.rs
+@@ -42,7 +42,6 @@ pub(crate) use history::HISTORY_ITEM_PAGE_LIMIT;
+ pub(crate) use history::HISTORY_ITEM_SCAN_LIMIT;
+ pub(crate) use history::HistoryHydrationScope;
+ pub(crate) use history::INITIAL_HISTORY_TURN_LIMIT;
+-pub(crate) use history::IncompleteExport;
+ pub(crate) use history::thread_items_page_params;
+ pub(crate) use side_chat_history::SideChat;
+ pub(crate) use side_chat_history::side_chat_prompt_preview;

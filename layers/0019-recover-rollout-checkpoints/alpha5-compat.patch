@@ -1,0 +1,195 @@
+diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
+index 92d14270bc3020c0546c2482538c449f6b808ef6..9be9d610a4bcc7af13ca33da407b14624f7d9488 100644
+--- a/codex-rs/rollout/src/recorder.rs
++++ b/codex-rs/rollout/src/recorder.rs
+@@ -2171,17 +2183,29 @@ impl RolloutWriterState {
+     ) -> std::io::Result<()> {
+         self.persist().await?;
+         self.sync_checkpoint_file().await?;
+-        if let Some(owner) = self.image_owner_for_write(crate::images::rollout_items_contain_externalizable_images(&mut items)).await
+-            && let Err(error) = crate::images::externalize_with_db(&self.codex_home, &self.sqlite, &self.image_db, owner, &mut items).await
++        if let Some(owner) = self
++            .image_owner_for_write(crate::images::rollout_items_contain_externalizable_images(
++                &mut items,
++            ))
++            .await
++            && let Err(error) = crate::images::externalize_with_db(
++                &self.codex_home,
++                &self.sqlite,
++                &self.image_db,
++                owner,
++                &mut items,
++            )
++            .await
+         {
+             warn!("failed to store checkpoint images; preserving inline images: {error}");
+         }
+         let ordinals = self.ordinal_state;
+         let path = self.rollout_path.clone();
+-        self.ordinal_state =
+-            tokio::task::spawn_blocking(move || checkpoint::append(&path, &mut items, ordinals, &lock))
+-                .await
+-                .map_err(IoError::other)??;
++        self.ordinal_state = tokio::task::spawn_blocking(move || {
++            checkpoint::append(&path, &mut items, ordinals, &lock)
++        })
++        .await
++        .map_err(IoError::other)??;
+         Ok(())
+     }
+ 
+@@ -2283,7 +2307,8 @@ impl RolloutWriterState {
+                     && tokio::fs::canonicalize(&self.codex_home)
+                     .await
+                     .is_ok_and(|home| home == owner_home)
+-            ) {
++            )
++        {
+             Some(owner)
+         } else {
+             None
+@@ -2294,7 +2319,8 @@ impl RolloutWriterState {
+         self.ensure_writer_open().await?;
+         self.write_session_meta_if_needed().await?;
+ 
+-        let has_images = crate::images::rollout_items_contain_externalizable_images(&mut self.pending_items);
++        let has_images =
++            crate::images::rollout_items_contain_externalizable_images(&mut self.pending_items);
+         let image_owner = self.image_owner_for_write(has_images).await;
+         let Some(writer) = self.writer.as_mut() else {
+             return Err(IoError::other("rollout writer is not open"));
+@@ -2497,27 +2523,36 @@ struct RolloutLineRef<'a> {
+     item: &'a RolloutItem,
+ }
+ 
+-fn write_rollout_item_json(mut writer: impl Write, rollout_item: &mut RolloutItem, ordinal: Option<u64>) -> std::io::Result<()> {
+-        let timestamp_format: &[FormatItem] = format_description!(
+-            "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+-        );
+-        let timestamp = OffsetDateTime::now_utc()
+-            .format(timestamp_format)
+-            .map_err(|e| IoError::other(format!("failed to format timestamp: {e}")))?;
++fn write_rollout_item_json(
++    mut writer: impl Write,
++    rollout_item: &mut RolloutItem,
++    ordinal: Option<u64>,
++) -> std::io::Result<()> {
++    let timestamp_format: &[FormatItem] =
++        format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
++    let timestamp = OffsetDateTime::now_utc()
++        .format(timestamp_format)
++        .map_err(|e| IoError::other(format!("failed to format timestamp: {e}")))?;
+ 
+-        if crate::rollout_image_references(std::slice::from_mut(rollout_item)).is_empty() {
+-                serde_json::to_writer(&mut writer, &RolloutLineRef {
+-                    timestamp,
+-                    ordinal,
+-                    item: rollout_item,
+-                })?;
+-            } else {
+-                writer.write_all(crate::images::envelope::encode(crate::RolloutLine {
+-                    timestamp,
+-                    ordinal,
+-                    item: rollout_item.clone(),
+-                })?.as_bytes())?;
+-            }
++    if crate::rollout_image_references(std::slice::from_mut(rollout_item)).is_empty() {
++        serde_json::to_writer(
++            &mut writer,
++            &RolloutLineRef {
++                timestamp,
++                ordinal,
++                item: rollout_item,
++            },
++        )?;
++    } else {
++        writer.write_all(
++            crate::images::envelope::encode(crate::RolloutLine {
++                timestamp,
++                ordinal,
++                item: rollout_item.clone(),
++            })?
++            .as_bytes(),
++        )?;
++    }
+     Ok(())
+ }
+ 
+diff --git a/codex-rs/rollout/src/recorder/checkpoint.rs b/codex-rs/rollout/src/recorder/checkpoint.rs
+index b666dde91e9f9b67a6663e60cc3aaa4508863a15..c09c2213029e78eeac9dd7abd6ab9b1329c1988e 100644
+--- a/codex-rs/rollout/src/recorder/checkpoint.rs
++++ b/codex-rs/rollout/src/recorder/checkpoint.rs
+@@ -13,7 +13,7 @@ use std::io::Write;
+ use std::path::Path;
+ use std::path::PathBuf;
+ 
+-use super::RolloutLineRef;
++use super::write_rollout_item_json;
+ use crate::RolloutItem;
+ use crate::WriterLockGuard;
+ use crate::ordinal::RolloutOrdinalState;
+@@ -24,7 +24,7 @@ const HEADER_LEN: u64 = 40;
+ 
+ pub(super) fn append(
+     path: &Path,
+-    items: &[RolloutItem],
++    items: &mut [RolloutItem],
+     ordinals: RolloutOrdinalState,
+     lock: &WriterLockGuard,
+ ) -> io::Result<RolloutOrdinalState> {
+@@ -125,7 +125,7 @@ fn parent(path: &Path) -> io::Result<&Path> {
+ fn prepare(
+     path: &Path,
+     source: &File,
+-    items: &[RolloutItem],
++    items: &mut [RolloutItem],
+     mut ordinals: RolloutOrdinalState,
+ ) -> io::Result<RolloutOrdinalState> {
+     let directory = parent(path)?;
+@@ -147,10 +147,7 @@ fn prepare(
+             writer.write_all(&value.to_le_bytes())?;
+         }
+         for item in items {
+-            serde_json::to_writer(
+-                &mut writer,
+-                &RolloutLineRef::new(item, ordinals.current()?)?,
+-            )?;
++            write_rollout_item_json(&mut writer, item, ordinals.current()?)?;
+             writer.write_all(b"\n")?;
+             ordinals.advance();
+         }
+diff --git a/codex-rs/rollout/src/recorder/checkpoint_tests.rs b/codex-rs/rollout/src/recorder/checkpoint_tests.rs
+index cdc0cc7197a860f90a8f4f6be1b7db60ac875a7b..5afb3110f1460c05f7f53d29fb3ff0129dd7151c 100644
+--- a/codex-rs/rollout/src/recorder/checkpoint_tests.rs
++++ b/codex-rs/rollout/src/recorder/checkpoint_tests.rs
+@@ -14,7 +14,7 @@ fn create_source(home: &TempDir, id: ThreadId) -> io::Result<PathBuf> {
+ }
+ 
+ fn prepare_intent(path: &Path, id: ThreadId) -> io::Result<Vec<u8>> {
+-    let items = vec![
++    let mut items = vec![
+         RolloutItem::DynamicToolsUpdated {
+             thread_id: id,
+             tools: vec![]
+@@ -24,7 +24,7 @@ fn prepare_intent(path: &Path, id: ThreadId) -> io::Result<Vec<u8>> {
+     let next = prepare(
+         path,
+         &File::open(path)?,
+-        &items,
++        &mut items,
+         RolloutOrdinalState::Paginated { next: Some(17) },
+     )?;
+     assert_eq!(next.current()?, Some(21));
+diff --git a/codex-rs/thread-store/src/local/live_writer.rs b/codex-rs/thread-store/src/local/live_writer.rs
+index f9229d8115386ff63beb880ed72406a01142745d..86621c2409aac7babf4487ce623bb1bc730c4e69 100644
+--- a/codex-rs/thread-store/src/local/live_writer.rs
++++ b/codex-rs/thread-store/src/local/live_writer.rs
+@@ -618,7 +618,7 @@ async fn write_and_project(
+             if history_mode == ThreadHistoryMode::Paginated
+                 && segments::is_rotation_checkpoint(&items)
+             {
+-                if segments::matches_tail(recorder.rollout_path(), &items).await? {
++                if segments::matches_tail(store, recorder.rollout_path(), &items).await? {
+                     return Ok(());
+                 }
+                 recorder

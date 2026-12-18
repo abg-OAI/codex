@@ -1,0 +1,12 @@
+diff --git a/codex-rs/thread-store/src/local/cold_split.rs b/codex-rs/thread-store/src/local/cold_split.rs
+index ceacff5065a869a268448e8c678f9af1a96a649e..505082967c7a1ac5b2e270f1f14fc2a8b08ed1c4 100644
+--- a/codex-rs/thread-store/src/local/cold_split.rs
++++ b/codex-rs/thread-store/src/local/cold_split.rs
+@@ -188,6 +188,7 @@ impl PreparedSplit {
+             fork_cutoff,
+             self.writer.clone(),
+             Some(timestamp),
++            codex_rollout::RolloutImageMode::Inline,
+         )
+         .await?;
+         let path = next.rollout_path().to_path_buf();

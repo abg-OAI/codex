@@ -1,0 +1,26 @@
+diff --git a/codex-rs/core/src/session/persistence_repair.rs b/codex-rs/core/src/session/persistence_repair.rs
+index 3c00451cef23a79591b4cd8f5e40d8099311065e..142280dec1da91262a82bb0f874e9748cd3ec192 100644
+--- a/codex-rs/core/src/session/persistence_repair.rs
++++ b/codex-rs/core/src/session/persistence_repair.rs
+@@ -115,12 +115,7 @@ impl Session {
+             include_archived: true,
+             metadata: ThreadPersistenceMetadata {
+                 cwd: Some(state.session_configuration.cwd().to_path_buf()),
+-                model_provider: config.model_provider_id.clone(),
+-                memory_mode: if config.memories.generate_memories {
+-                    ThreadMemoryMode::Enabled
+-                } else {
+-                    ThreadMemoryMode::Disabled
+-                },
++                ..config.thread_persistence_metadata()
+             },
+         };
+         let mut guard = LiveThreadInitGuard::default();
+@@ -436,5 +431,7 @@ fn recovery_turn_item(
+         name,
+         namespace,
+         output,
++        kind: None,
++        is_steer: false,
+     }))
+ }

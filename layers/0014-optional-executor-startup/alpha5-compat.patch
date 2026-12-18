@@ -1,0 +1,58 @@
+diff --git a/codex-rs/core/src/environment_selection/readmission.rs b/codex-rs/core/src/environment_selection/readmission.rs
+index bbdb6c88f2b09c48ba3ba12b9562cf85368e6582..e057048906ac33f00d09c49dd086f2c17efff959 100644
+--- a/codex-rs/core/src/environment_selection/readmission.rs
++++ b/codex-rs/core/src/environment_selection/readmission.rs
+@@ -48,8 +48,9 @@ impl ThreadEnvironments {
+             origin,
+             Arc::clone(&attachment),
+             Arc::new(guard),
+-            None,
+-            None,
++            /*owner_config_result*/ None,
++            /*binding_id*/ None,
++            /*pending_completion*/ None,
+             &self.local_shell,
+             &self.shell_snapshot,
+             None,
+diff --git a/codex-rs/core/src/saffron/executor_startup.rs b/codex-rs/core/src/saffron/executor_startup.rs
+index 0df74b0533882fcf7b34f234b1f6c5b141ef570a..511333bda90f86073ca6d22c53c62b0eadac0441 100644
+--- a/codex-rs/core/src/saffron/executor_startup.rs
++++ b/codex-rs/core/src/saffron/executor_startup.rs
+@@ -157,17 +157,17 @@ async fn admit(
+         return Ok(());
+     }
+     let deadline = Instant::now() + STARTUP_BUDGET;
+-    let discovery = ThreadEnvironments::new(
++    let discovery = ThreadEnvironments::from_selections(
+         manager,
+         shell,
+         defaults,
+         ShellSnapshot::disabled(),
++        &remote,
+         result.inherited.clone(),
+         true,
+         /*executor_discovery*/ None,
+     )
+     .with_unavailable_selections(&result.selections);
+-    discovery.update_configured_selections(&remote);
+     let snapshot = discovery.configured_snapshot_now();
+     let mut pending = futures::stream::iter(remote)
+         .map(|selection| {
+diff --git a/codex-rs/core/src/saffron/executor_startup_tests.rs b/codex-rs/core/src/saffron/executor_startup_tests.rs
+index fefa0ff1bb1feb646f51daecf4cccb74171a062e..6d1b7ef27912554d4a8d466fef79c14317c2e811 100644
+--- a/codex-rs/core/src/saffron/executor_startup_tests.rs
++++ b/codex-rs/core/src/saffron/executor_startup_tests.rs
+@@ -241,11 +241,12 @@ async fn turn_workspace_readmission_keeps_the_thread_workspace_and_other_exclusi
+     excluded.config = EnvironmentConfigState::Unavailable;
+     let defaults = vec![local.clone(), laptop.clone(), excluded.clone()];
+     let startup = startup(Arc::clone(&manager), defaults.clone());
+-    let bindings = ThreadEnvironments::new(
++    let bindings = ThreadEnvironments::from_selections(
+         manager,
+         startup.shell,
+         startup.defaults,
+         ShellSnapshot::disabled(),
++        &defaults,
+         TurnEnvironmentSnapshot::default(),
+         true,
+         None,

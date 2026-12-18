@@ -258,12 +258,12 @@ index 037db6a615bfac5245e57a11a4dc21a942462955..e68a0cdf37a40450f8e34a24b96ecdbc
  mod thread_attachments;
  mod thread_history;
 diff --git a/codex-rs/thread-store/src/local/paginated_fork.rs b/codex-rs/thread-store/src/local/paginated_fork.rs
-index d93359dee957c15e64e04d9aaf3969179f7d89af..88a8d9ec1dbd30310bed3b2ccbb1a2612c18d7ac 100644
+index c219f1e66b5c0d95219948f9551526c81cddd175..3af946893803a9f221e90c197fef9d4c542eb4db 100644
 --- a/codex-rs/thread-store/src/local/paginated_fork.rs
 +++ b/codex-rs/thread-store/src/local/paginated_fork.rs
-@@ -162,6 +162,7 @@ async fn read_fork_history(
-             message: "fork lineage has no source segment".to_string(),
-         })?;
+@@ -157,6 +157,7 @@ async fn read_fork_history(
+ ) -> ThreadStoreResult<(Option<HistoryPosition>, Vec<RolloutItem>, Option<String>)> {
+     let source_segment = lineage.fork_source()?;
      if !matches!(boundary, ForkBoundary::Latest) {
 +        let _read = super::history_eviction_lock::read(store.config.sqlite.home()).await?;
          for segment in lineage
@@ -413,18 +413,18 @@ index e4ae78b320ebfda189b915d5bf971dacc32b26f9..4616257b376afa4eca02af7b0480a690
      paths.extend(
          find_rollout_paths(&codex_home.join(codex_rollout::ARCHIVED_SESSIONS_SUBDIR)).await?,
 diff --git a/codex-rs/thread-store/src/local/thread_history.rs b/codex-rs/thread-store/src/local/thread_history.rs
-index bf3970008960fe2a8177abe7db2ef6dd16958fd6..d973457ba3d26bd36fb877aecc1ae9f83a75f23f 100644
+index 97c6178eab80038fb1b64ae4e441f15d8b73ab6f..fb6975b5ab747dfb42eca1e2e7f97f1da8eaf5ce 100644
 --- a/codex-rs/thread-store/src/local/thread_history.rs
 +++ b/codex-rs/thread-store/src/local/thread_history.rs
-@@ -13,6 +13,7 @@ use crate::ThreadStoreError;
- use crate::ThreadStoreResult;
-
+@@ -16,6 +16,7 @@ use crate::ThreadStoreResult;
+ 
+ mod images;
  mod page_segments;
 +mod projected_items;
  mod read;
  mod realtime;
  mod realtime_stream;
-@@ -430,6 +431,7 @@ SET
+@@ -498,6 +499,7 @@ SET
          )
      ),
      final_agent_item_id = COALESCE(
@@ -432,7 +432,7 @@ index bf3970008960fe2a8177abe7db2ef6dd16958fd6..d973457ba3d26bd36fb877aecc1ae9f8
          (
              SELECT item_id
              FROM thread_items
-@@ -517,6 +519,7 @@ ON CONFLICT(thread_id, turn_id, item_id) DO UPDATE SET
+@@ -585,6 +587,7 @@ ON CONFLICT(thread_id, turn_id, item_id) DO UPDATE SET
      completed_at_ms = COALESCE(thread_items.completed_at_ms, excluded.completed_at_ms),
      item_type = excluded.item_type,
      item_json = excluded.item_json
@@ -440,7 +440,7 @@ index bf3970008960fe2a8177abe7db2ef6dd16958fd6..d973457ba3d26bd36fb877aecc1ae9f8
              "#,
          )
          .bind(thread_id)
-@@ -561,16 +564,22 @@ WHERE thread_id = ?
+@@ -642,16 +645,22 @@ WHERE thread_id = ?2
                  sqlx::query(
                      r#"
  UPDATE thread_turns
@@ -467,10 +467,10 @@ index bf3970008960fe2a8177abe7db2ef6dd16958fd6..d973457ba3d26bd36fb877aecc1ae9f8
                  .await
                  .map_err(thread_history_error)?;
 diff --git a/codex-rs/thread-store/src/local/thread_history/read.rs b/codex-rs/thread-store/src/local/thread_history/read.rs
-index b8a359f8d28ac4a08d89f1bafd7d6e88a5c5d2cd..3ffc1616137b5f5fb0fa66622cec647efd89fc39 100644
+index de711038011464ec85695fafa53cc3d2a2d73d6c..4465e4c9f1484e0dbea8f4aacf259d607682c5ec 100644
 --- a/codex-rs/thread-store/src/local/thread_history/read.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/read.rs
-@@ -118,6 +118,7 @@ pub(in crate::local) async fn list_turns(
+@@ -139,6 +139,7 @@ pub(in crate::local) async fn list_turns(
      .await?;
      validate_page_size(params.page_size)?;
      let pool = store.thread_history_db().await?;
@@ -478,25 +478,25 @@ index b8a359f8d28ac4a08d89f1bafd7d6e88a5c5d2cd..3ffc1616137b5f5fb0fa66622cec647e
      let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
      let page_options = TurnReadOptions {
          include_sources: options.include_sources
-@@ -217,6 +218,7 @@ pub(in crate::local) async fn list_items(
+@@ -258,6 +259,7 @@ pub(in crate::local) async fn list_items(
      }
      validate_page_size(params.page_size)?;
      let pool = store.thread_history_db().await?;
 +    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
      let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
-     let page = page_item_rows(pool, &mut lineage, &params).await?;
- 
-@@ -309,6 +311,7 @@ async fn load_inherited_summary_items(
+     let mut page = page_item_rows(pool, &mut lineage, &params).await?;
+     hydrate_projected_payloads(
+@@ -362,6 +364,7 @@ async fn load_inherited_summary_items(
      lineage: &mut LineageWalk<'_>,
      turn: &StoredTurnRow,
- ) -> ThreadStoreResult<Vec<StoredThreadItem>> {
+ ) -> ThreadStoreResult<(Option<u64>, Vec<StoredThreadItem>)> {
 +    let store = lineage.store();
      let lineage = lineage.resolve_all().await?;
      let source = find_turn(pool, lineage.iter().rev(), turn.turn_id.as_str()).await?;
      let Some(segment) = lineage
-@@ -317,6 +320,7 @@ async fn load_inherited_summary_items(
+@@ -370,6 +373,7 @@ async fn load_inherited_summary_items(
      else {
-         return Ok(Vec::new());
+         return Ok((None, Vec::new()));
      };
 +    super::projected_items::ensure(store, segment).await?;
      let start_ordinal = sqlite_integer(segment.start_ordinal(), "rollout ordinal")?;
@@ -676,7 +676,7 @@ index 4e9c8956cb3ad1e82a52f8dc640639ce35e8e079..cf84d61ec0ac33736152d71a8470b6a6
 @@ -14,6 +14,7 @@ pub(super) async fn load(
      lineage: &mut LineageWalk<'_>,
      turn: &StoredTurnRow,
- ) -> ThreadStoreResult<Vec<StoredThreadItem>> {
+ ) -> ThreadStoreResult<Vec<(Option<u64>, StoredThreadItem)>> {
 +    let store = lineage.store();
      let mut user = None;
      let mut final_answer = None;
@@ -690,16 +690,16 @@ index 4e9c8956cb3ad1e82a52f8dc640639ce35e8e079..cf84d61ec0ac33736152d71a8470b6a6
              .end_ordinal()
              .map(|n| sqlite_integer(n, "rollout ordinal"))
 diff --git a/codex-rs/thread-store/src/local/thread_history/turn_lookup.rs b/codex-rs/thread-store/src/local/thread_history/turn_lookup.rs
-index 22b904706c982ef700fc7c79df9d477a70690c23..694464df0536dfaba433f1cb9551dae0f27d9220 100644
+index 052899b942dcc758eef83d397cb13f86d5c94b90..c15a0c21fe054d24dc0bd17dfaa946a8a50324b9 100644
 --- a/codex-rs/thread-store/src/local/thread_history/turn_lookup.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/turn_lookup.rs
-@@ -30,7 +30,9 @@ pub(in crate::local) async fn first_user_preview(
+@@ -31,7 +31,9 @@ pub(in crate::local) async fn first_message_preview(
      prefix: &RolloutLineage,
  ) -> ThreadStoreResult<Option<String>> {
      let pool = store.thread_history_db().await?;
 +    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
      for segment in prefix.for_history_page().await?.segments() {
 +        super::projected_items::ensure(store, segment).await?;
+         // Keep the legacy fallback in sync with delivered_prompt_preview so Rust
+         // only loads tool outputs that can supply a preview.
          let mut messages = sqlx::query_scalar::<_, String>(
-             r#"SELECT item_json FROM thread_items
-                WHERE thread_id = ?1 AND rollout_ordinal >= ?2 AND rollout_ordinal < ?3

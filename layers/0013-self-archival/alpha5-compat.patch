@@ -1,0 +1,12 @@
+diff --git a/codex-rs/core/src/saffron/archive_self/terminal.rs b/codex-rs/core/src/saffron/archive_self/terminal.rs
+index 903b0d3aecf7a801769c75469881088b3ed5b6a2..b71a84384a5e022545872ffb15fdf994dd57336c 100644
+--- a/codex-rs/core/src/saffron/archive_self/terminal.rs
++++ b/codex-rs/core/src/saffron/archive_self/terminal.rs
+@@ -155,6 +155,7 @@ pub(crate) async fn complete(
+                     phase: Some(MessagePhase::FinalAnswer),
+                     internal_chat_message_metadata_passthrough: None,
+                 },
++                step.environments.message_file_environment(),
+             )
+             .await;
+     }

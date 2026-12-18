@@ -42,3 +42,7 @@ file = "refresh-2.patch"
 [[operation]]
 [operation.patch]
 file = "step-context.patch"
+
+[[operation]]
+[operation.patch]
+file = "alpha5-compat.patch"

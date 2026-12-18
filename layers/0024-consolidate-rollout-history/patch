@@ -31,20 +31,20 @@ index 5c27e7cbf24fe6e00fd924becc1f3cadd0e8441c..cf248c9b9d38b6da3a19f375b0aba90a
  ///
  /// Older rollouts lack the explicit cutoff. Their history base is safe to use only when it
 diff --git a/codex-rs/thread-store/src/local/live_writer/segments.rs b/codex-rs/thread-store/src/local/live_writer/segments.rs
-index dd9de5b458e7447e2918ccb3ec2b64a86f2b9473..3248b190994fd0a4383cca2076069c39b282cccb 100644
+index adc63dacc817900c834369741024622204ab5d84..38c5a0f4e5a018b9c40ebbe4f2bcda2f0f9dfcd4 100644
 --- a/codex-rs/thread-store/src/local/live_writer/segments.rs
 +++ b/codex-rs/thread-store/src/local/live_writer/segments.rs
 @@ -16,6 +16,9 @@ use super::*;
  use codex_protocol::protocol::EventMsg;
  use codex_protocol::protocol::HistoryPosition;
-
+ 
 +// Leave room below the stock reader's SQL limit for subsequent forks and continuations.
 +const MAX_CHECKPOINT_SEGMENTS: usize = 900;
 +
  /// Recognizes batches eligible for physical rotation, including persisted settings.
  /// Native model-context reads stop at replacement history with a window number;
  /// they do not require these additional write-batch companions.
-@@ -90,30 +93,67 @@ pub(super) async fn rotate(
+@@ -94,31 +97,68 @@ pub(super) async fn rotate(
          .map_err(thread_store_io_error)?
          .meta;
      let fork_cutoff = codex_rollout::forked_from_ordinal_exclusive(&meta, Some(source_path));
@@ -110,6 +110,7 @@ index dd9de5b458e7447e2918ccb3ec2b64a86f2b9473..3248b190994fd0a4383cca2076069c39
          fork_cutoff,
          writer_lock,
          Some(session_timestamp),
+         recorder.image_mode(),
      )
 -    .await?;
 +    .await;
@@ -125,7 +126,7 @@ index dd9de5b458e7447e2918ccb3ec2b64a86f2b9473..3248b190994fd0a4383cca2076069c39
      let publication = async {
          next.stage_continuation(items.to_vec())
              .await
-@@ -141,6 +181,8 @@ pub(super) async fn rotate(
+@@ -146,6 +186,8 @@ pub(super) async fn rotate(
              .get_mut(&thread_id)
              .ok_or(ThreadStoreError::ThreadNotFound { thread_id })?;
          entry.pending_continuation = Some(super::super::PendingContinuation {
@@ -134,7 +135,7 @@ index dd9de5b458e7447e2918ccb3ec2b64a86f2b9473..3248b190994fd0a4383cca2076069c39
              recorder: next.clone(),
              rollout_id: next_id,
          });
-@@ -211,6 +253,9 @@ pub(super) async fn reconcile_publication(
+@@ -216,6 +258,9 @@ pub(super) async fn reconcile_publication(
              Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
              Err(error) => return Err(thread_store_io_error(error)),
          }
@@ -144,7 +145,7 @@ index dd9de5b458e7447e2918ccb3ec2b64a86f2b9473..3248b190994fd0a4383cca2076069c39
          if let Some(entry) = store.live_recorders.lock().await.get_mut(&thread_id) {
              entry.pending_continuation = None;
          }
-@@ -235,6 +280,7 @@ async fn install_continuation(
+@@ -240,6 +285,7 @@ async fn install_continuation(
              return Ok(());
          };
          entry.rollout_id = pending.rollout_id;
@@ -165,7 +166,7 @@ index ed84a6044f2a130b283157f3a47dc024a56fc344..03ee6174731554000837d483eabc42d7
  use crate::CreateThreadParams;
  use crate::LoadThreadHistoryParams;
 diff --git a/codex-rs/thread-store/src/local/mod.rs b/codex-rs/thread-store/src/local/mod.rs
-index 8f063668ce3e898634b766e6ea346956f116b6a4..a7969d4ea14b5381f09124382814dbaf4cbea96c 100644
+index f7503ec454522f6d083eb421607cabccbab3ea3f..ac71434b4254ad81139efbd9470005b47be9dd1b 100644
 --- a/codex-rs/thread-store/src/local/mod.rs
 +++ b/codex-rs/thread-store/src/local/mod.rs
 @@ -14,6 +14,7 @@ mod pending_thread_metadata;
@@ -174,9 +175,9 @@ index 8f063668ce3e898634b766e6ea346956f116b6a4..a7969d4ea14b5381f09124382814dbaf
  mod revert_thread;
 +mod rollout_archive;
  mod rollout_continuation;
+ mod rollout_image_hydration;
  mod rollout_migration;
- // This lands before the reader PRs that consume the shared lineage resolver.
-@@ -181,6 +182,9 @@ struct LiveRecorderEntry {
+@@ -194,6 +195,9 @@ struct LiveRecorderEntry {
      recorder: RolloutRecorder,
      // Keep both writers owned until SQLite resolves an uncertain path publication.
      pending_continuation: Option<PendingContinuation>,
@@ -186,8 +187,8 @@ index 8f063668ce3e898634b766e6ea346956f116b6a4..a7969d4ea14b5381f09124382814dbaf
      // Synchronous legacy consumers follow the installed physical writer across rotations.
      rollout_path: tokio::sync::watch::Sender<PathBuf>,
      // Rollout projection rows are keyed by immutable rollout ID, not the stable thread ID used
-@@ -202,6 +206,8 @@ struct RealtimeSeals {
-
+@@ -215,6 +219,8 @@ struct RealtimeSeals {
+ 
  #[derive(Clone)]
  struct PendingContinuation {
 +    archive: Option<rollout_archive::RolloutArchive>,
@@ -195,7 +196,7 @@ index 8f063668ce3e898634b766e6ea346956f116b6a4..a7969d4ea14b5381f09124382814dbaf
      recorder: RolloutRecorder,
      rollout_id: ThreadId,
  }
-@@ -502,6 +508,7 @@ impl LocalThreadStore {
+@@ -533,6 +539,7 @@ impl LocalThreadStore {
              Entry::Vacant(entry) => {
                  entry.insert(LiveRecorderEntry {
                      pending_continuation: None,

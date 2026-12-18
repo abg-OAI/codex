@@ -1,0 +1,173 @@
+diff --git a/codex-rs/thread-store/src/local/live_writer/segments/tests.rs b/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
+index c42433529d0929eea2ec57b5a59451ed8bf4049d..2e2f910fc593b35ed39b8e0cae894ed26d55c6dc 100644
+--- a/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
++++ b/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
+@@ -360,8 +360,8 @@ async fn assert_native_turn_pages(
+         assert_eq!(turn.turn_id, label);
+         assert_eq!(turn.status, crate::StoredTurnStatus::Completed);
+         assert_eq!(turn.items.len(), 2);
+-        let user: serde_json::Value = serde_json::from_slice(&turn.items[0].item_json)?;
+-        let agent: serde_json::Value = serde_json::from_slice(&turn.items[1].item_json)?;
++        let user: serde_json::Value = serde_json::to_value(&turn.items[0].payload)?;
++        let agent: serde_json::Value = serde_json::to_value(&turn.items[1].payload)?;
+         assert_eq!(user["content"][0]["text"], format!("question {label}"));
+         assert_eq!(agent["text"], format!("answer {label}"));
+         cursor = page.next_cursor;
+@@ -1020,6 +1020,87 @@ async fn cancelled_checkpoint_keeps_append_order() -> Result<(), Box<dyn std::er
+     Ok(())
+ }
+ 
++/// Both physical files use the live writer's image policy and the logical thread's ownership.
++#[tokio::test]
++async fn checkpoint_image_survives_rotation_cold_read_and_fork()
++-> Result<(), Box<dyn std::error::Error>> {
++    let home = TempDir::new()?;
++    let config = test_config(home.path());
++    let state = codex_state::StateRuntime::init(
++        config.sqlite.clone(),
++        config.default_model_provider_id.clone(),
++    )
++    .await?;
++    let store = LocalThreadStore::new(config, Some(state.clone()));
++    let id = ThreadId::new();
++    let mut params = create_params(&store, id);
++    params.metadata.rollout_image_mode = codex_rollout::RolloutImageMode::BlobReferences;
++    store.create_thread(params).await?;
++    store
++        .append_items(AppendThreadItemsParams {
++            thread_id: id,
++            items: compatibility_turn(id, "before")?,
++        })
++        .await?;
++    let sealed = store.live_rollout_path(id).await?;
++    codex_rollout::state_db::reconcile_rollout(
++        Some(&state),
++        &sealed,
++        "test-provider",
++        None,
++        &[],
++        Some(false),
++        None,
++    )
++    .await;
++    let url = "data:image/png;base64,Y2hlY2twb2ludA==";
++    let mut batch = checkpoint(id)?;
++    let RolloutItem::Compacted(compacted) = &mut batch[0] else {
++        unreachable!()
++    };
++    compacted.replacement_history = Some(
++        vec![serde_json::from_value::<codex_protocol::models::ResponseItem>(serde_json::json!({
++        "type": "message", "role": "user", "content": [{"type": "input_image", "image_url": url}]
++    }))?.into()],
++    );
++    store
++        .append_items(AppendThreadItemsParams {
++            thread_id: id,
++            items: batch,
++        })
++        .await?;
++    let current = store.live_rollout_path(id).await?;
++    assert_ne!(sealed, current);
++    for path in [&sealed, &current] {
++        let mut stored = crate::local::model_context::scan_current_checkpoint(path)
++            .await?
++            .unwrap();
++        assert_eq!(
++            codex_rollout::rollout_image_references(&mut stored).len(),
++            1
++        );
++        assert!(!std::fs::read_to_string(path)?.contains(url));
++    }
++    store.shutdown_thread(id).await?;
++    drop(store);
++    let cold = LocalThreadStore::new(test_config(home.path()), Some(state));
++    let loaded = cold
++        .load_latest_model_context(LoadThreadHistoryParams {
++            thread_id: id,
++            include_archived: false,
++        })
++        .await?;
++    assert!(serde_json::to_string(&loaded.items)?.contains(url));
++    let fork = cold
++        .prepare_fork(crate::PrepareForkParams {
++            thread_id: id,
++            boundary: crate::ForkBoundary::Latest,
++        })
++        .await?;
++    assert!(serde_json::to_string(&*fork.model_context)?.contains(url));
++    Ok(())
++}
++
+ /// Repeated forks can reuse a complete checkpoint, but an intervening write requires a new one.
+ #[tokio::test]
+ async fn identical_checkpoint_does_not_copy_context_again() -> Result<(), Box<dyn std::error::Error>>
+@@ -1206,6 +1287,7 @@ fn create_params(store: &LocalThreadStore, thread_id: ThreadId) -> CreateThreadP
+             cwd: Some(store.config.codex_home.clone()),
+             model_provider: "test-provider".into(),
+             memory_mode: ThreadMemoryMode::Enabled,
++            rollout_image_mode: Default::default(),
+         },
+     }
+ }
+diff --git a/codex-rs/thread-store/src/local/live_writer/segments/tests/cold_history.rs b/codex-rs/thread-store/src/local/live_writer/segments/tests/cold_history.rs
+index 5ec8f559232f0a3485b8de470e3dbf317213ce03..32f9fdca08578ac466cfab9cab4f3c6caa9f519e 100644
+--- a/codex-rs/thread-store/src/local/live_writer/segments/tests/cold_history.rs
++++ b/codex-rs/thread-store/src/local/live_writer/segments/tests/cold_history.rs
+@@ -159,7 +159,7 @@ async fn saved_fork_cursor_restores_only_its_visible_prefix()
+     );
+     tokio::fs::write(&alternate, &original).await?;
+     let restored = store.list_items(item_page.clone()).await?;
+-    assert_eq!(restored.items[0].item_json, warm.items[0].item_json);
++    assert_eq!(restored.items[0].payload, warm.items[0].payload);
+     assert_eq!(restored.next_cursor, warm.next_cursor);
+     assert_eq!(cursor().await?, i64::try_from(cutoff.end_byte_offset)?);
+     let unseen: i64 = sqlx::query_scalar(
+@@ -188,7 +188,7 @@ async fn saved_fork_cursor_restores_only_its_visible_prefix()
+         .await?;
+     assert_eq!(cached, 0);
+     let reread = store.list_items(item_page).await?;
+-    assert_eq!(reread.items[0].item_json, warm.items[0].item_json);
++    assert_eq!(reread.items[0].payload, warm.items[0].payload);
+     assert_eq!(cursor().await?, i64::try_from(cutoff.end_byte_offset)?);
+     let parent_page = store
+         .list_turns(crate::ListTurnsParams {
+diff --git a/codex-rs/thread-store/src/local/thread_history/read.rs b/codex-rs/thread-store/src/local/thread_history/read.rs
+index 4465e4c9f1484e0dbea8f4aacf259d607682c5ec..41ce15a0f87697b7e453f02137f7b6e18f1d5e73 100644
+--- a/codex-rs/thread-store/src/local/thread_history/read.rs
++++ b/codex-rs/thread-store/src/local/thread_history/read.rs
+@@ -160,7 +160,10 @@ pub(in crate::local) async fn list_turns(
+         let (ordinals, items) = match params.items_view {
+             StoredTurnItemsView::NotLoaded => (Vec::new(), Vec::new()),
+             StoredTurnItemsView::Summary if turn.terminal_without_start => {
+-                super::split_turn_summary::load(pool, &mut lineage, &turn).await?.into_iter().unzip()
++                super::split_turn_summary::load(pool, &mut lineage, &turn)
++                    .await?
++                    .into_iter()
++                    .unzip()
+             }
+             StoredTurnItemsView::Summary
+                 if matches!(turn.status, StoredTurnStatus::Interrupted)
+@@ -169,7 +172,8 @@ pub(in crate::local) async fn list_turns(
+             {
+                 // Synthetic fork-boundary rows are interrupted without local summary IDs.
+                 // Load their summary from the earliest visible source turn.
+-                let (ordinal, items) = load_inherited_summary_items(pool, &mut lineage, &turn).await?;
++                let (ordinal, items) =
++                    load_inherited_summary_items(pool, &mut lineage, &turn).await?;
+                 (vec![ordinal; items.len()], items)
+             }
+             StoredTurnItemsView::Summary => (
+@@ -210,7 +214,12 @@ pub(in crate::local) async fn list_turns(
+     }
+     let items = turns
+         .iter_mut()
+-        .flat_map(|(ordinals, turn)| ordinals.iter().copied().zip(turn.items.iter_mut().map(|item| &mut item.payload)))
++        .flat_map(|(ordinals, turn)| {
++            ordinals
++                .iter()
++                .copied()
++                .zip(turn.items.iter_mut().map(|item| &mut item.payload))
++        })
+         .collect::<Vec<_>>();
+     hydrate_projected_payloads(
+         store,

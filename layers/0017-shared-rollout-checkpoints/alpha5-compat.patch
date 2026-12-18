@@ -1,0 +1,187 @@
+diff --git a/codex-rs/core/src/session/restart_checkpoint.rs b/codex-rs/core/src/session/restart_checkpoint.rs
+index 2c7c74921bb3c32560ea9a824db4f7a42990fff0..73603429394d821aab4ee41f528db9f9f396d5aa 100644
+--- a/codex-rs/core/src/session/restart_checkpoint.rs
++++ b/codex-rs/core/src/session/restart_checkpoint.rs
+@@ -108,6 +108,7 @@ mod tests {
+                     cwd: Some(config.cwd.to_path_buf()),
+                     model_provider: config.model_provider_id.clone(),
+                     memory_mode: codex_protocol::protocol::ThreadMemoryMode::Disabled,
++                    rollout_image_mode: Default::default(),
+                 },
+             },
+         )
+@@ -232,6 +233,7 @@ mod tests {
+                     cwd: Some(config.cwd.to_path_buf()),
+                     model_provider: config.model_provider_id.clone(),
+                     memory_mode: codex_protocol::protocol::ThreadMemoryMode::Disabled,
++                    rollout_image_mode: Default::default(),
+                 },
+             },
+         )
+diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
+index 92d14270bc3020c0546c2482538c449f6b808ef6..9be9d610a4bcc7af13ca33da407b14624f7d9488 100644
+--- a/codex-rs/rollout/src/recorder.rs
++++ b/codex-rs/rollout/src/recorder.rs
+@@ -87,6 +87,7 @@ use codex_utils_path as path_utils;
+ /// ```
+ #[derive(Clone)]
+ pub struct RolloutRecorder {
++    image_mode: RolloutImageMode,
+     tx: Sender<RolloutCmd>,
+     writer_task: Arc<RolloutWriterTask>,
+     pub(crate) rollout_path: PathBuf,
+@@ -1106,6 +1107,11 @@ impl RolloutRecorder {
+             }
+         };
+         let rollout_path = state.rollout_path.clone();
++        let image_mode = if state.image_owner.is_some() {
++            RolloutImageMode::BlobReferences
++        } else {
++            RolloutImageMode::Inline
++        };
+         let writer_task = Arc::clone(&state.writer_task);
+ 
+         // A reasonably-sized bounded channel. If the buffer fills up the send
+@@ -1132,12 +1138,18 @@ impl RolloutRecorder {
+         writer_task.set_handle(handle);
+ 
+         Ok(Self {
++            image_mode,
+             tx,
+             writer_task,
+             rollout_path,
+         })
+     }
+ 
++    /// Carries the live writer's image setting into a checkpoint continuation.
++    pub fn image_mode(&self) -> RolloutImageMode {
++        self.image_mode
++    }
++
+     pub fn rollout_path(&self) -> &Path {
+         self.rollout_path.as_path()
+     }
+diff --git a/codex-rs/thread-store/src/local/live_writer/segments.rs b/codex-rs/thread-store/src/local/live_writer/segments.rs
+index 11bd3e21db16d9e0eb8e89431248a263b65b917c..38c5a0f4e5a018b9c40ebbe4f2bcda2f0f9dfcd4 100644
+--- a/codex-rs/thread-store/src/local/live_writer/segments.rs
++++ b/codex-rs/thread-store/src/local/live_writer/segments.rs
+@@ -40,6 +40,7 @@ pub(super) fn is_rotation_checkpoint(items: &[RolloutItem]) -> bool {
+ /// Reuses an identical trailing checkpoint when its producer retries the same snapshot.
+ /// The comparison includes all companions and durable ordinals; any intervening item prevents reuse.
+ pub(super) async fn matches_tail(
++    store: &LocalThreadStore,
+     path: &std::path::Path,
+     items: &[RolloutItem],
+ ) -> ThreadStoreResult<bool> {
+@@ -49,7 +50,7 @@ pub(super) async fn matches_tail(
+     {
+         return Ok(false);
+     }
+-    let Some(previous) = super::super::model_context::scan_current_checkpoint(path).await? else {
++    let Some(previous) = super::super::model_context::load_current_checkpoint(store, path).await? else {
+         return Ok(false);
+     };
+     if previous.len() != items.len() {
+@@ -146,6 +147,7 @@ pub(super) async fn rotate(
+         fork_cutoff,
+         writer_lock,
+         Some(session_timestamp),
++        recorder.image_mode(),
+     )
+     .await?;
+     let publication = async {
+diff --git a/codex-rs/thread-store/src/local/model_context.rs b/codex-rs/thread-store/src/local/model_context.rs
+index 18100599a93d36628ff3f748fcddfbc979166755..33650de4854acc628586578d0647031b0919655c 100644
+--- a/codex-rs/thread-store/src/local/model_context.rs
++++ b/codex-rs/thread-store/src/local/model_context.rs
+@@ -138,8 +138,12 @@ pub(super) async fn load_current_checkpoint(
+         return Ok(None);
+     };
+     rollout_image_hydration::hydrate_history_images(
+-        store.config.codex_home.as_path(), path, &mut items, &Default::default(),
+-    ).await?;
++        store.config.codex_home.as_path(),
++        path,
++        &mut items,
++        &Default::default(),
++    )
++    .await?;
+     Ok(Some(items))
+ }
+ 
+diff --git a/codex-rs/thread-store/src/local/paginated_fork.rs b/codex-rs/thread-store/src/local/paginated_fork.rs
+index 3af946893803a9f221e90c197fef9d4c542eb4db..fe756ab91810c7cb9756b87656e767ad1e258ff1 100644
+--- a/codex-rs/thread-store/src/local/paginated_fork.rs
++++ b/codex-rs/thread-store/src/local/paginated_fork.rs
+@@ -101,7 +101,7 @@ async fn latest_checkpoint(
+     if meta.meta.history_mode != codex_protocol::protocol::ThreadHistoryMode::Paginated {
+         return Ok(None);
+     }
+-    let Some(mut items) = model_context::scan_current_checkpoint(&source.path).await? else {
++    let Some(mut items) = model_context::load_current_checkpoint(store, &source.path).await? else {
+         return Ok(None);
+     };
+     let Some(state_db) = store.state_db().await else {
+diff --git a/codex-rs/thread-store/src/local/revert_thread.rs b/codex-rs/thread-store/src/local/revert_thread.rs
+index 973df88036f310ff960d2cea89811eb217e53685..d0ffe61117208312967f8efd944b483d30252d16 100644
+--- a/codex-rs/thread-store/src/local/revert_thread.rs
++++ b/codex-rs/thread-store/src/local/revert_thread.rs
+@@ -130,6 +130,7 @@ pub(super) async fn revert(
+         forked_from_ordinal_exclusive,
+         writer_lock,
+         None,
++        codex_rollout::RolloutImageMode::Inline,
+     )
+     .await?;
+     let replacement_path = recorder.rollout_path().to_path_buf();
+diff --git a/codex-rs/thread-store/src/local/rollout_continuation.rs b/codex-rs/thread-store/src/local/rollout_continuation.rs
+index c43476ba3a16b69812a656100c2c5a5e4b684c64..6a9f3984d29db395db6e9925b575ec46ba528e62 100644
+--- a/codex-rs/thread-store/src/local/rollout_continuation.rs
++++ b/codex-rs/thread-store/src/local/rollout_continuation.rs
+@@ -20,6 +20,7 @@ pub(super) async fn create(
+     forked_from_ordinal_exclusive: Option<u64>,
+     writer_lock: super::WriterLockGuard,
+     session_timestamp: Option<String>,
++    image_mode: codex_rollout::RolloutImageMode,
+ ) -> ThreadStoreResult<RolloutRecorder> {
+     let config = RolloutConfig {
+         codex_home: store.config.codex_home.clone(),
+@@ -46,6 +47,7 @@ pub(super) async fn create(
+         source_meta.creator_account_id,
+         source_meta.account_scoped,
+     )
++    .with_image_mode(image_mode)
+     .with_session_id(source_meta.session_id)
+     .with_attached_thread(source_meta.attached_thread)
+     .with_rollout_id(rollout_id)
+diff --git a/codex-rs/thread-store/src/local/thread_history/split_turn_summary.rs b/codex-rs/thread-store/src/local/thread_history/split_turn_summary.rs
+index cf84d61ec0ac33736152d71a8470b6a623d9c4d0..281f3b7670be5ae46663ecd6eca9a6cecfa17a95 100644
+--- a/codex-rs/thread-store/src/local/thread_history/split_turn_summary.rs
++++ b/codex-rs/thread-store/src/local/thread_history/split_turn_summary.rs
+@@ -13,7 +13,7 @@ pub(super) async fn load(
+     pool: &sqlx::SqlitePool,
+     lineage: &mut LineageWalk<'_>,
+     turn: &StoredTurnRow,
+-) -> ThreadStoreResult<Vec<StoredThreadItem>> {
++) -> ThreadStoreResult<Vec<(Option<u64>, StoredThreadItem)>> {
+     let mut user = None;
+     let mut final_answer = None;
+     let mut unphased_answer = None;
+@@ -63,13 +63,14 @@ SELECT * FROM first_user UNION ALL SELECT * FROM final_answer UNION ALL SELECT *
+         .fetch_all(pool)
+         .await?;
+         for row in rows {
++            let ordinal = u64::try_from(row.try_get::<i64, _>("rollout_ordinal")?).ok();
+             match row.try_get::<&str, _>("slot")? {
+-                "first_user" => user = Some(stored_thread_item(row)?),
++                "first_user" => user = Some((ordinal, stored_thread_item(row)?)),
+                 "final_answer" if final_answer.is_none() => {
+-                    final_answer = Some(stored_thread_item(row)?)
++                    final_answer = Some((ordinal, stored_thread_item(row)?))
+                 }
+                 "unphased" if unphased_answer.is_none() => {
+-                    unphased_answer = Some(stored_thread_item(row)?)
++                    unphased_answer = Some((ordinal, stored_thread_item(row)?))
+                 }
+                 _ => {}
+             }

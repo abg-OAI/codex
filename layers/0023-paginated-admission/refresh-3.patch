@@ -1,23 +1,23 @@
 diff --git a/codex-rs/Cargo.lock b/codex-rs/Cargo.lock
-index 54dba6980f02d4ed188f50a0b8f21340ffe8d03c..f0d171cbbd601e7f665d84c9159a2978ade063e4 100644
+index 518bd3cd5bd3b22433afc643343232baca46480c..1f6e98698402110d0c79fc4e55abc53b23dd9dea 100644
 --- a/codex-rs/Cargo.lock
 +++ b/codex-rs/Cargo.lock
-@@ -6195,6 +6195,7 @@ dependencies = [
-  "codex-features",
+@@ -6510,6 +6510,7 @@ dependencies = [
   "codex-guardian-context",
   "codex-guardian-v2",
+  "codex-guardian-v3",
 + "codex-history",
   "codex-home",
   "codex-hooks",
   "codex-http-client",
 diff --git a/codex-rs/core/tests/common/Cargo.toml b/codex-rs/core/tests/common/Cargo.toml
-index bd70c86c5326e97847e10c06a226d58488f4c5c2..25f4038facb38708b0073a4ff21a1bdfac24b5a6 100644
+index c1fb6cb3a55f100dedf64adbb5c40bf513de2cbc..8217fb44a2b09343584cbbdebf9877f003262c4d 100644
 --- a/codex-rs/core/tests/common/Cargo.toml
 +++ b/codex-rs/core/tests/common/Cargo.toml
-@@ -26,6 +26,7 @@ codex-extension-api = { workspace = true }
- codex-exec-server = { workspace = true }
+@@ -27,6 +27,7 @@ codex-exec-server = { workspace = true }
  codex-guardian-context = { workspace = true }
  codex-guardian-v2 = { workspace = true }
+ codex-guardian-v3 = { workspace = true }
 +codex-history = { workspace = true }
  codex-home = { workspace = true }
  codex-features = { workspace = true }

@@ -1,41 +1,36 @@
 diff --git a/codex-rs/rollout/src/compression.rs b/codex-rs/rollout/src/compression.rs
-index 096dcf248eaea6d9f7178f7bbac9bd30edcfa8a0..4be2f8b1d20d784849e78a88b334a9523c43b0d3 100644
+index c32577e85c6b0e77b43d28d92a77ba10e4f0f2f3..f203e624c75d1a4b22667eb22aeb1f29aee41eb9 100644
 --- a/codex-rs/rollout/src/compression.rs
 +++ b/codex-rs/rollout/src/compression.rs
-@@ -1432,6 +1432,20 @@ mod reader {
-         let path = path::existing_rollout_path(path)
-             .await
-             .unwrap_or_else(|| path.to_path_buf());
-+        if let Some(budget) = crate::search::read_budget::SearchReadBudget::current() {
-+            let compressed = path::is_compressed_rollout_path(&path);
-+            metrics.format = if compressed { "zstd" } else { "plain" };
-+            let lines = tokio::task::spawn_blocking(move || {
-+                let file = File::open(path)?;
-+                budget
-+                    .reader(file, compressed)
-+                    .map(|reader| io::BufReader::new(reader).lines())
-+            })
-+            .await
-+            .map_err(io::Error::other)
-+            .inspect_err(|err| metrics.failed("open", ReadFailureSource::TaskJoin, err))??;
-+            return Ok(RolloutLineReaderInner::Blocking(Some(lines)));
-+        }
-         if path::is_compressed_rollout_path(path.as_path()) {
-             metrics.format = "zstd";
+@@ -1426,10 +1426,13 @@ mod reader {
+         };
+         let compressed = path::is_compressed_rollout_path(path.as_path());
+         metrics.format = if compressed { "zstd" } else { "plain" };
+-        if compressed || max_bytes.is_some() {
++        let budget = crate::search::read_budget::SearchReadBudget::current();
++        if compressed || max_bytes.is_some() || budget.is_some() {
              let reader = tokio::task::spawn_blocking(move || {
+                 let input = File::open(path.as_path())?;
+-                let mut source: Box<dyn Read + Send> = if compressed {
++                let mut source: Box<dyn Read + Send> = if let Some(budget) = budget {
++                    budget.reader(input, compressed)?
++                } else if compressed {
+                     Box::new(super::read_diagnostics::DiagnosticDecoder::new(input)?)
+                 } else {
+                     Box::new(input)
 diff --git a/codex-rs/rollout/src/lib.rs b/codex-rs/rollout/src/lib.rs
-index 4fc7b00f740be2b7bf301ae8c4722335ccedded7..814234a8db773ce23cb4337f589383caa6986cb1 100644
+index ec21a5b9fb037913b71e691964a5621d6389f43c..7e6fc304e6b58c114ec25f22aad7294a9b20a459 100644
 --- a/codex-rs/rollout/src/lib.rs
 +++ b/codex-rs/rollout/src/lib.rs
-@@ -137,6 +137,7 @@ pub use list::get_threads_in_root;
- pub use list::parse_cursor;
- pub use list::prefetch_sibling_rollout_paths;
+@@ -175,6 +175,7 @@ pub use list::prefetch_sibling_rollout_paths;
  pub use list::read_head_for_summary;
+ pub use list::read_session_meta_from_bytes;
+ pub use list::read_session_meta_from_lines;
 +pub use list::read_session_meta_from_reader;
  pub use list::read_session_meta_line;
  pub use list::read_thread_item_from_rollout;
  pub use list::rollout_date_parts;
-@@ -167,6 +168,7 @@ pub use rollout_reference_index::RolloutReferenceIndex;
+@@ -212,6 +213,7 @@ pub use rollout_reference_index::RolloutReferenceIndex;
  pub use search::RolloutSearchCandidate;
  pub use search::RolloutSearchMatches;
  pub use search::RolloutSnippetMatcher;
@@ -44,33 +39,33 @@ index 4fc7b00f740be2b7bf301ae8c4722335ccedded7..814234a8db773ce23cb4337f589383ca
  pub use search::search_rollout_matches_with_progress;
  pub use search::search_rollout_paths;
 diff --git a/codex-rs/rollout/src/list.rs b/codex-rs/rollout/src/list.rs
-index 2120ea389ac8f29fafedacfe7b5eb374e19a4fcb..feb0003ff2bffaa24fa0a354b65c242b9441349a 100644
+index e95febd42da7fb20ab3d193857e0d3191a58c847..6c75a59f8e9e9102c71a03340a0646588824ec5c 100644
 --- a/codex-rs/rollout/src/list.rs
 +++ b/codex-rs/rollout/src/list.rs
-@@ -58,7 +58,7 @@ pub struct ThreadsPage {
+@@ -61,7 +61,7 @@ pub struct ThreadsPage {
  }
-
+ 
  /// Summary information for a thread rollout file.
 -#[derive(Debug, PartialEq, Default)]
 +#[derive(Debug, Clone, PartialEq, Default)]
  pub struct ThreadItem {
      /// Originator recorded at creation, if available.
      pub originator: Option<String>,
-@@ -1224,6 +1224,14 @@ impl std::error::Error for MetadataReadError {
- /// callers that need the session metadata (e.g. to derive a cwd for config).
- pub async fn read_session_meta_line(path: &Path) -> io::Result<SessionMetaLine> {
-     let mut lines = compression::open_rollout_line_reader(path).await?;
+@@ -1211,6 +1211,14 @@ pub async fn read_session_meta_line(path: &Path) -> io::Result<SessionMetaLine>
+ pub async fn read_session_meta_from_lines(
+     path: &Path,
+     mut lines: compression::RolloutLineReader,
++) -> io::Result<SessionMetaLine> {
 +    read_session_meta_from_reader(path, &mut lines).await
 +}
 +
-+/// Reads the header from an open rollout, leaving the reader positioned after it.
++/// Reads the header and leaves the rollout reader positioned after it.
 +pub async fn read_session_meta_from_reader(
 +    path: &Path,
 +    lines: &mut compression::RolloutLineReader,
-+) -> io::Result<SessionMetaLine> {
+ ) -> io::Result<SessionMetaLine> {
      while let Some(line) = lines.next_line().await? {
-         let trimmed = line.trim();
-         if trimmed.is_empty() {
+         if let Some(header) = session_meta_from_head_line(path, &line)? {
 diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
 index f7e9ab4c35022cf1dce2e52fc6554cff4d1136cb..0e6788a35266c22251a0d8a91b427788359ea6b1 100644
 --- a/codex-rs/rollout/src/recorder.rs

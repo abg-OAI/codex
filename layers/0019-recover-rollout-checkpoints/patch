@@ -22,19 +22,19 @@ index 2f2cc1577410114362ea371d188296b806892a32..fbc169cdfe914088c6a5b60721625d1b
              .inspect_err(|err| FailureMetric::File(trigger).record("recheck_source", err))?
          {
 diff --git a/codex-rs/rollout/src/lib.rs b/codex-rs/rollout/src/lib.rs
-index eff9096194ace80cb1a986fff6aa94a652cbdd5c..da8705f2ccf315f109c7b8593dddfd26570a7885 100644
+index e2a6a1f1ef4d8a6d69d78f33a10e8eb744e8e36c..ec21a5b9fb037913b71e691964a5621d6389f43c 100644
 --- a/codex-rs/rollout/src/lib.rs
 +++ b/codex-rs/rollout/src/lib.rs
-@@ -172,6 +172,7 @@ pub use recorder::RolloutRecorder;
- pub use recorder::RolloutRecorderParams;
- pub use recorder::append_rollout_item_to_path;
+@@ -204,6 +204,7 @@ pub use recorder::append_rollout_item_to_path;
  pub use recorder::collect_session_git_info;
+ pub use recorder::rollout_image_home;
+ pub use recorder::rollout_image_owner;
 +pub use recorder::ensure_checkpoint_complete;
  pub use recorder::thread_item_from_state_metadata;
  pub use reverse_jsonl_scanner::ReverseJsonlScanner;
  pub use reverse_jsonl_scanner::ScanOutcome;
 diff --git a/codex-rs/rollout/src/recorder.rs b/codex-rs/rollout/src/recorder.rs
-index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1a3c44b71 100644
+index d12075a84489a9e3e2f0cc4986bb318af7bb357d..e02dded08dca812b206e276145898484e5ef4b1c 100644
 --- a/codex-rs/rollout/src/recorder.rs
 +++ b/codex-rs/rollout/src/recorder.rs
 @@ -1,5 +1,8 @@
@@ -44,9 +44,9 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
 +pub use checkpoint::ensure_checkpoint_complete;
 +
  use std::collections::HashSet;
+ use std::collections::VecDeque;
  use std::fs;
- use std::fs::File;
-@@ -130,6 +133,15 @@ pub enum RolloutRecorderParams {
+@@ -157,6 +160,15 @@ pub enum RolloutRecorderParams {
  
  enum RolloutCmd {
      AddItems(Vec<RolloutItem>),
@@ -62,7 +62,7 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
      ReadUnpersistedSessionMeta {
          ack: oneshot::Sender<Option<SessionMeta>>,
      },
-@@ -152,7 +164,7 @@ enum RolloutCmd {
+@@ -179,7 +191,7 @@ enum RolloutCmd {
  #[derive(Default)]
  struct RolloutWriterTask {
      // The task, not just its caller, owns the lock until queued file writes finish.
@@ -71,8 +71,8 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
      /// Only the recorder that creates the rollout can publish its first metadata line.
      creation_meta_flushed: Option<AtomicBool>,
      handle: Mutex<Option<JoinHandle<()>>>,
-@@ -1001,7 +1013,7 @@ impl RolloutRecorder {
-                     open_rollout_for_append(path.as_path(), writer_lock.clone()).await?;
+@@ -1068,7 +1080,7 @@ impl RolloutRecorder {
+                 };
                  RolloutWriterState {
                      writer_task: Arc::new(RolloutWriterTask {
 -                        _writer_lock: writer_lock,
@@ -80,7 +80,7 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
                          ..Default::default()
                      }),
                      writer: Some(JsonlWriter { file }),
-@@ -1095,6 +1107,53 @@ impl RolloutRecorder {
+@@ -1165,6 +1177,53 @@ impl RolloutRecorder {
              })
      }
  
@@ -134,7 +134,7 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
      /// Materialize the rollout file and persist all buffered items.
      ///
      /// This is idempotent. If materialization fails, the recorder keeps all pending items in memory
-@@ -1141,7 +1200,8 @@ impl RolloutRecorder {
+@@ -1240,7 +1299,8 @@ impl RolloutRecorder {
          path: &Path,
      ) -> std::io::Result<(Vec<RolloutItem>, Option<ThreadId>, usize)> {
          trace!("Resuming rollout from {path:?}");
@@ -144,7 +144,7 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
              let mut items: Vec<RolloutItem> = Vec::new();
              let mut thread_id: Option<ThreadId> = None;
              let mut parse_errors = 0usize;
-@@ -1202,7 +1262,9 @@ impl RolloutRecorder {
+@@ -1301,7 +1361,9 @@ impl RolloutRecorder {
              );
              Ok((items, thread_id, parse_errors))
          })
@@ -155,7 +155,7 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
      }
  
      pub async fn get_rollout_history(path: &Path) -> std::io::Result<InitialHistory> {
-@@ -1780,7 +1842,7 @@ impl RolloutWriterState {
+@@ -1985,7 +2047,7 @@ impl RolloutWriterState {
      ) -> Self {
          Self {
              writer_task: Arc::new(RolloutWriterTask {
@@ -164,7 +164,7 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
                  creation_meta_flushed: Some(AtomicBool::new(false)),
                  ..Default::default()
              }),
-@@ -1842,6 +1904,48 @@ impl RolloutWriterState {
+@@ -2052,6 +2114,53 @@ impl RolloutWriterState {
          Ok(())
      }
  
@@ -196,15 +196,20 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
 +
 +    async fn append_checkpoint(
 +        &mut self,
-+        items: Vec<RolloutItem>,
++        mut items: Vec<RolloutItem>,
 +        lock: Arc<crate::WriterLockGuard>,
 +    ) -> std::io::Result<()> {
 +        self.persist().await?;
 +        self.sync_checkpoint_file().await?;
++        if let Some(owner) = self.image_owner_for_write(crate::images::rollout_items_contain_externalizable_images(&mut items)).await
++            && let Err(error) = crate::images::externalize_with_db(&self.codex_home, &self.sqlite, &self.image_db, owner, &mut items).await
++        {
++            warn!("failed to store checkpoint images; preserving inline images: {error}");
++        }
 +        let ordinals = self.ordinal_state;
 +        let path = self.rollout_path.clone();
 +        self.ordinal_state =
-+            tokio::task::spawn_blocking(move || checkpoint::append(&path, &items, ordinals, &lock))
++            tokio::task::spawn_blocking(move || checkpoint::append(&path, &mut items, ordinals, &lock))
 +                .await
 +                .map_err(IoError::other)??;
 +        Ok(())
@@ -213,7 +218,40 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
      async fn shutdown(&mut self) -> std::io::Result<()> {
          if self.is_deferred() && self.pending_items.is_empty() {
              return Ok(());
-@@ -1993,6 +2097,21 @@ async fn rollout_writer(
+@@ -2140,12 +2249,9 @@ impl RolloutWriterState {
+         Ok(())
+     }
+ 
+-    async fn write_pending_once(&mut self) -> std::io::Result<()> {
+-        self.ensure_writer_open().await?;
+-        self.write_session_meta_if_needed().await?;
+-
+-        let image_owner = if let Some(owner) = self.image_owner
+-            && crate::images::rollout_items_contain_externalizable_images(&mut self.pending_items)
++    async fn image_owner_for_write(&self, has_images: bool) -> Option<crate::RolloutImageOwner> {
++        if let Some(owner) = self.image_owner
++            && has_images
+             && matches!(
+                 rollout_image_home(self.codex_home.as_path(), self.rollout_path.as_path()).await,
+                 // Standalone readers must be able to locate the same database from the path.
+@@ -2157,8 +2263,15 @@ impl RolloutWriterState {
+             Some(owner)
+         } else {
+             None
+-        };
++        }
++    }
+ 
++    async fn write_pending_once(&mut self) -> std::io::Result<()> {
++        self.ensure_writer_open().await?;
++        self.write_session_meta_if_needed().await?;
++
++        let has_images = crate::images::rollout_items_contain_externalizable_images(&mut self.pending_items);
++        let image_owner = self.image_owner_for_write(has_images).await;
+         let Some(writer) = self.writer.as_mut() else {
+             return Err(IoError::other("rollout writer is not open"));
+         };
+@@ -2206,6 +2319,21 @@ async fn rollout_writer(
                  state.add_items(items);
                  state.flush_if_materialized().await;
              }
@@ -235,7 +273,7 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
              RolloutCmd::Persist { ack } => {
                  let _ = ack.send(state.persist().await);
              }
-@@ -2067,6 +2186,11 @@ async fn open_rollout_for_append(
+@@ -2290,6 +2418,11 @@ async fn open_rollout_for_append(
      path: &Path,
      writer_lock: Option<Arc<crate::WriterLockGuard>>,
  ) -> std::io::Result<(PathBuf, tokio::fs::File, RolloutOrdinalState)> {
@@ -247,46 +285,62 @@ index b901705831bf31dbd1ec8373d3ba7c34be62b6c1..897d9a96b8b0b3699994ffd297889fd1
      let refresh_modified_time =
          !tokio::fs::try_exists(compression::plain_rollout_path(path)).await?;
      let path = compression::materialize_rollout_for_append(path, writer_lock.clone()).await?;
-@@ -2117,12 +2241,8 @@ struct RolloutLineRef<'a> {
+@@ -2340,12 +2473,7 @@ struct RolloutLineRef<'a> {
      item: &'a RolloutItem,
  }
  
 -impl JsonlWriter {
 -    async fn write_rollout_item(
 -        &mut self,
--        rollout_item: &RolloutItem,
+-        rollout_item: &mut RolloutItem,
 -        ordinal: Option<u64>,
 -    ) -> std::io::Result<()> {
-+impl<'a> RolloutLineRef<'a> {
-+    fn new(item: &'a RolloutItem, ordinal: Option<u64>) -> std::io::Result<Self> {
++fn write_rollout_item_json(mut writer: impl Write, rollout_item: &mut RolloutItem, ordinal: Option<u64>) -> std::io::Result<()> {
          let timestamp_format: &[FormatItem] = format_description!(
              "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
          );
-@@ -2130,11 +2250,21 @@ impl JsonlWriter {
+@@ -2353,22 +2481,32 @@ impl JsonlWriter {
              .format(timestamp_format)
              .map_err(|e| IoError::other(format!("failed to format timestamp: {e}")))?;
  
--        let line = RolloutLineRef {
-+        Ok(Self {
-             timestamp,
-             ordinal,
--            item: rollout_item,
--        };
-+            item,
-+        })
-+    }
+-        let mut json =
+-            if crate::rollout_image_references(std::slice::from_mut(rollout_item)).is_empty() {
+-                serde_json::to_string(&RolloutLineRef {
++        if crate::rollout_image_references(std::slice::from_mut(rollout_item)).is_empty() {
++                serde_json::to_writer(&mut writer, &RolloutLineRef {
+                     timestamp,
+                     ordinal,
+                     item: rollout_item,
+-                })?
++                })?;
+             } else {
+-                crate::images::envelope::encode(crate::RolloutLine {
++                writer.write_all(crate::images::envelope::encode(crate::RolloutLine {
+                     timestamp,
+                     ordinal,
+                     item: rollout_item.clone(),
+-                })?
+-            };
+-        json.push('\n');
+-        self.file.write_all(json.as_bytes()).await?;
++                })?.as_bytes())?;
++            }
++    Ok(())
 +}
 +
 +impl JsonlWriter {
 +    async fn write_rollout_item(
 +        &mut self,
-+        rollout_item: &RolloutItem,
++        rollout_item: &mut RolloutItem,
 +        ordinal: Option<u64>,
 +    ) -> std::io::Result<()> {
-+        let line = RolloutLineRef::new(rollout_item, ordinal)?;
-         self.write_line(&line).await
++        let mut json = Vec::new();
++        write_rollout_item_json(&mut json, rollout_item, ordinal)?;
++        json.push(b'\n');
++        self.file.write_all(&json).await?;
+         self.file.flush().await?;
+         Ok(())
      }
-     async fn write_line(&mut self, item: &impl serde::Serialize) -> std::io::Result<()> {
 diff --git a/codex-rs/rollout/src/writer_lock.rs b/codex-rs/rollout/src/writer_lock.rs
 index 7ad0f8e6199a5c73c2f95353ccbe608fa28fc1ec..5f07ec7e77700974315f61795fc80da9025e67b7 100644
 --- a/codex-rs/rollout/src/writer_lock.rs
@@ -360,80 +414,47 @@ index 928c8cbdb675e98ab13fafb8d8c3bc722deb79d1..e66eba5d10dbde655abe5f26a61f29e6
              validated_rollout_file_name(canonical_rollout_path.as_path(), rollout_path.as_path())?;
          let destination = archive_folder.join(&file_name);
 diff --git a/codex-rs/thread-store/src/local/delete_thread.rs b/codex-rs/thread-store/src/local/delete_thread.rs
-index aec7d7eab1d1ec23209e8a7735be52afb0bd1d01..44cb140e35efd8999c8609906270e8d0423106d1 100644
+index 7136e56af78bb4c47ff92ea8bc4c747a3824d19b..c66bc73e2c9c5dd16688643b16a20fbaffb624a3 100644
 --- a/codex-rs/thread-store/src/local/delete_thread.rs
 +++ b/codex-rs/thread-store/src/local/delete_thread.rs
-@@ -113,7 +113,7 @@ pub(super) async fn delete_thread(
-     let thread_id = params.thread_id;
-     let _lifecycle_guard = store.live_writer_locks.lock_lifecycle(thread_id).await;
-     let _live_writer_guard = store.live_writer_locks.lock(thread_id).await;
--    let mut writer_guards = store.acquire_writer_locks(&[thread_id]).await?;
-+    let writer_guards = store.acquire_writer_locks(&[thread_id]).await?;
-     let reference_index = scan_reference_index(store).await?;
-     let thread_rollouts = ThreadRollouts::from_index(&reference_index, thread_id);
-     check_attached_children(&reference_index, &[thread_id])?;
-@@ -121,13 +121,17 @@ pub(super) async fn delete_thread(
-     if let Some(cleanup) = &store.thread_data_cleanup {
-         cleanup(vec![thread_id]).await?;
-     }
--    let found_rollout =
--        match delete_thread_after_reference_check(store, thread_rollouts, &mut writer_guards).await
--        {
--            Ok(()) => true,
--            Err(ThreadStoreError::ThreadNotFound { .. }) => false,
--            Err(err) => return Err(err),
--        };
-+    let found_rollout = match delete_thread_after_reference_check(
-+        store,
-+        thread_rollouts,
-+        &writer_guards[&thread_id],
-+    )
-+    .await
-+    {
-+        Ok(()) => true,
-+        Err(ThreadStoreError::ThreadNotFound { .. }) => false,
-+        Err(err) => return Err(err),
-+    };
-     let deleted_state_rows = delete_state_rows(store, &[thread_id]).await?;
-     if found_rollout || deleted_state_rows > 0 {
-         Ok(())
-@@ -158,7 +162,7 @@ pub(super) async fn delete_threads(
+@@ -217,7 +217,7 @@ async fn delete_threads_inner(
          _live_writer_guards.push(store.live_writer_locks.lock(thread_id).await);
      }
-
+ 
 -    let mut writer_guards = store.acquire_writer_locks(&lock_thread_ids).await?;
 +    let writer_guards = store.acquire_writer_locks(&lock_thread_ids).await?;
      let reference_index = scan_reference_index(store).await?;
-     let thread_rollouts = thread_ids
+     let mut thread_rollouts = thread_ids
          .iter()
-@@ -170,8 +174,8 @@ pub(super) async fn delete_threads(
-         cleanup(thread_ids.clone()).await?;
-     }
-     for thread_rollouts in thread_rollouts {
--        match delete_thread_after_reference_check(store, thread_rollouts, &mut writer_guards).await
--        {
-+        let guard = &writer_guards[&thread_rollouts.thread_id];
-+        match delete_thread_after_reference_check(store, thread_rollouts, guard).await {
-             Ok(()) | Err(ThreadStoreError::ThreadNotFound { .. }) => {}
-             Err(err) => return Err(err),
+@@ -237,7 +237,6 @@ async fn delete_threads_inner(
+         let live_entry = store.live_recorders.lock().await.remove(&thread_id);
+         if let Some(entry) = live_entry {
+             stopped_writer = true;
+-            writer_guards.push(entry.writer_lock.clone());
+             super::live_writer::discard_recorders(entry).await?;
          }
-@@ -248,7 +252,7 @@ fn referenced_thread_error(thread_id: codex_protocol::ThreadId) -> ThreadStoreEr
+     }
+@@ -249,7 +248,8 @@ async fn delete_threads_inner(
+         .iter()
+         .any(|rollouts| !rollouts.paths.is_empty());
+     for rollouts in thread_rollouts {
+-        delete_thread_after_reference_check(store, rollouts).await?;
++        let writer = &writer_guards[&rollouts.thread_id];
++        delete_thread_after_reference_check(store, rollouts, writer).await?;
+     }
+ 
+     // Keep saved threads and their incoming spawn edges discoverable until
+@@ -351,6 +351,7 @@ fn referenced_thread_error(thread_id: codex_protocol::ThreadId) -> ThreadStoreEr
  async fn delete_thread_after_reference_check(
      store: &LocalThreadStore,
      mut thread_rollouts: ThreadRollouts,
--    writer_guards: &mut Vec<super::WriterLockGuard>,
 +    writer: &super::WriterLockGuard,
  ) -> ThreadStoreResult<()> {
      let thread_id = thread_rollouts.thread_id;
-     let thread_id_str = thread_id.to_string();
-@@ -290,11 +294,11 @@ async fn delete_thread_after_reference_check(
-     // Stop queued file work before removing files, retaining ownership until cleanup finishes.
-     let live_entry = store.live_recorders.lock().await.remove(&thread_id);
-     if let Some(entry) = live_entry {
--        writer_guards.push(entry.writer_lock.clone());
-         super::live_writer::discard_recorders(entry).await?;
-     }
-     let found_rollout_path = !thread_rollouts.paths.is_empty();
+ 
+@@ -359,6 +360,7 @@ async fn delete_thread_after_reference_check(
+     let _ = super::thread_history::history_db_for_delete(store).await?;
+ 
      for rollout_path in thread_rollouts.paths {
 +        super::helpers::recover_checkpoint(&rollout_path, writer).await?;
          delete_rollout_file(store, rollout_path.as_path())?;
@@ -642,13 +663,13 @@ index 6ba79663254d42150c751b7f3834b3d78733fedc..313bd7a82981952973cb03cc9fab7e6e
          Ok(writer_locks)
      }
 diff --git a/codex-rs/thread-store/src/local/model_context.rs b/codex-rs/thread-store/src/local/model_context.rs
-index 8f58ed7c6ff38ca68007ac004f8797861d919f01..8032e87dd0063221e557362e11b8e3307dddce9e 100644
+index 9df264bd70652b521b57cbbfb17d4dd124330358..18100599a93d36628ff3f748fcddfbc979166755 100644
 --- a/codex-rs/thread-store/src/local/model_context.rs
 +++ b/codex-rs/thread-store/src/local/model_context.rs
-@@ -53,6 +53,19 @@ pub(super) async fn load_latest_model_context(
+@@ -57,6 +57,19 @@ pub(super) async fn load_latest_model_context(
                  message: format!("no rollout found for thread id {}", params.thread_id),
              })?;
-
+ 
 +    if let Err(error) = codex_rollout::ensure_checkpoint_complete(&path) {
 +        if error.kind() != io::ErrorKind::WouldBlock {
 +            return Err(checkpoint_error(error));
@@ -664,18 +685,18 @@ index 8f58ed7c6ff38ca68007ac004f8797861d919f01..8032e87dd0063221e557362e11b8e330
 +    }
      load_from_rollout_path(store, params.thread_id, &path).await
  }
-
-@@ -61,6 +74,7 @@ pub(super) async fn load_from_rollout_path(
-     thread_id: codex_protocol::ThreadId,
+ 
+@@ -65,6 +78,7 @@ pub(super) async fn load_from_rollout_path(
+     thread_id: ThreadId,
      path: &Path,
  ) -> ThreadStoreResult<StoredModelContext> {
 +    codex_rollout::ensure_checkpoint_complete(path).map_err(checkpoint_error)?;
      let before = super::history_revision::read(path).await;
-     let session_meta = codex_rollout::read_session_meta_line(path)
-         .await
-@@ -96,6 +110,16 @@ pub(super) async fn load_from_rollout_path(
+     let session_meta = read_required_session_meta_line(path).await?;
+     if session_meta.meta.id != thread_id {
+@@ -98,6 +112,16 @@ pub(super) async fn load_from_rollout_path(
      };
-
+ 
      let after = super::history_revision::read(path).await;
 +    codex_rollout::ensure_checkpoint_complete(path).map_err(checkpoint_error)?;
 +    if before != after
@@ -690,10 +711,10 @@ index 8f58ed7c6ff38ca68007ac004f8797861d919f01..8032e87dd0063221e557362e11b8e330
      Ok(StoredModelContext {
          revision: before.filter(|revision| Some(revision) == after.as_ref()),
          thread_id,
-@@ -103,6 +127,12 @@ pub(super) async fn load_from_rollout_path(
-     })
+@@ -161,6 +185,12 @@ pub(super) async fn next_fork_item_ordinal(
+     Ok(codex_rollout::next_model_id_ordinals(&items).0)
  }
-
+ 
 +fn checkpoint_error(error: io::Error) -> ThreadStoreError {
 +    ThreadStoreError::Internal {
 +        message: error.to_string(),
@@ -701,8 +722,8 @@ index 8f58ed7c6ff38ca68007ac004f8797861d919f01..8032e87dd0063221e557362e11b8e330
 +}
 +
  /// Loads startup context from a fork's frozen inherited prefix.
+ /// Each inherited image is read under the ownership of its source rollout.
  pub(super) async fn load_for_fork(
-     lineage: RolloutLineage,
 diff --git a/codex-rs/thread-store/src/local/revert_thread.rs b/codex-rs/thread-store/src/local/revert_thread.rs
 index 4f170d818b501a90fe8cf4108c417f49d037480d..949d008ed60b5813f53f6b2148c34e83ac4f7fe4 100644
 --- a/codex-rs/thread-store/src/local/revert_thread.rs

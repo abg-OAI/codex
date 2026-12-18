@@ -423,31 +423,31 @@ index c443fcd4342ef99ccbf55f2325327cacb7aa3293..c6f36111a142402b25d696624e8cb012
      ///
      /// Remote stores do not expose rollout files, so they return `Ok(None)`.
 diff --git a/codex-rs/thread-store/src/local/delete_thread.rs b/codex-rs/thread-store/src/local/delete_thread.rs
-index cc2cb664f55398c373d7c330b5b199940d3d7d8c..3a8abfe86f5e79f1851286458fe7b55e82d1fb4a 100644
+index 413e2b59045ffdc1bbfaeac81ec0af84b630a0d4..7136e56af78bb4c47ff92ea8bc4c747a3824d19b 100644
 --- a/codex-rs/thread-store/src/local/delete_thread.rs
 +++ b/codex-rs/thread-store/src/local/delete_thread.rs
-@@ -291,14 +291,8 @@ async fn delete_thread_after_reference_check(
-     // Stop queued file work before removing files, retaining ownership until cleanup finishes.
-     let live_entry = store.live_recorders.lock().await.remove(&thread_id);
-     if let Some(entry) = live_entry {
--        writer_guards.push(entry.writer_lock);
--        entry
--            .recorder
--            .discard()
--            .await
--            .map_err(|err| ThreadStoreError::Internal {
--                message: format!("failed to stop thread writer before deletion: {err}"),
--            })?;
-+        writer_guards.push(entry.writer_lock.clone());
-+        super::live_writer::discard_recorders(entry).await?;
+@@ -237,14 +237,8 @@ async fn delete_threads_inner(
+         let live_entry = store.live_recorders.lock().await.remove(&thread_id);
+         if let Some(entry) = live_entry {
+             stopped_writer = true;
+-            writer_guards.push(entry.writer_lock);
+-            entry
+-                .recorder
+-                .discard()
+-                .await
+-                .map_err(|err| ThreadStoreError::Internal {
+-                    message: format!("failed to stop thread writer before deletion: {err}"),
+-                })?;
++            writer_guards.push(entry.writer_lock.clone());
++            super::live_writer::discard_recorders(entry).await?;
+         }
      }
-     let found_rollout_path = !thread_rollouts.paths.is_empty();
-     for rollout_path in thread_rollouts.paths {
+     // A queued write may have saved the thread's first image during shutdown.
 diff --git a/codex-rs/thread-store/src/local/live_writer.rs b/codex-rs/thread-store/src/local/live_writer.rs
-index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc91760f8d7021 100644
+index d4ff941a6e4353471eb96760366fcd0a303a5068..6d23301beed2f29e99584c4da9c2167821a1c15b 100644
 --- a/codex-rs/thread-store/src/local/live_writer.rs
 +++ b/codex-rs/thread-store/src/local/live_writer.rs
-@@ -21,6 +21,8 @@ use crate::ThreadStoreError;
+@@ -22,6 +22,8 @@ use crate::ThreadStoreError;
  use crate::ThreadStoreResult;
  use crate::types::canonical_history_mode_from_rollout_items;
  
@@ -456,12 +456,12 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
  const ROLLOUT_SIZE_BYTES_METRIC: &str = "codex.rollout.size_bytes";
  
  pub(super) async fn create_thread(
-@@ -31,8 +33,25 @@ pub(super) async fn create_thread(
+@@ -38,8 +40,25 @@ pub(super) async fn create_thread(
      let inherited_cursor = if params.initial_window_id.allocation().is_some()
          && let (Some(parent), Some(base)) = (params.forked_from_id, params.history_base)
      {
 -        let lineage = store.resolve_rollout_lineage_for_reference(parent).await?;
--        let prefix = super::model_context::load_for_fork(lineage, Some(base)).await?;
+-        super::model_context::next_fork_item_ordinal(lineage, base).await?
 +        let current =
 +            super::thread_rollout_resolver::resolve_current_including_archived(store, parent)
 +                .await?;
@@ -474,17 +474,17 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
 +            }
 +            _ => None,
 +        };
-+        let prefix = match checkpoint {
-+            Some(prefix) => prefix,
++        match checkpoint {
++            Some(items) => codex_rollout::next_model_id_ordinals(&items).0,
 +            None => {
 +                let lineage = store.resolve_rollout_lineage_for_reference(parent).await?;
-+                super::model_context::load_for_fork(lineage, Some(base)).await?
++                super::model_context::next_fork_item_ordinal(lineage, base).await?
 +            }
-+        };
-         codex_rollout::next_model_id_ordinals(&prefix).0
++        }
      } else {
          0
-@@ -191,12 +210,33 @@ pub(super) async fn append_items(
+     };
+@@ -199,12 +218,33 @@ pub(super) async fn append_items(
      store: &LocalThreadStore,
      params: AppendThreadItemsParams,
  ) -> ThreadStoreResult<()> {
@@ -524,7 +524,7 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
  }
  
  pub(super) async fn seal_realtime_items(
-@@ -261,6 +301,7 @@ async fn seal_realtime_records(
+@@ -269,6 +309,7 @@ async fn seal_realtime_records(
      items: Vec<RolloutItem>,
  ) -> ThreadStoreResult<()> {
      let mut cursor = store.live_writer_locks.lock(thread_id).await;
@@ -532,7 +532,7 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
      let (recorder, rollout_id, history_mode, seals) = {
          let entries = store.live_recorders.lock().await;
          let entry = entries
-@@ -309,14 +350,16 @@ pub(super) async fn persist_thread(
+@@ -317,14 +358,16 @@ pub(super) async fn persist_thread(
      store: &LocalThreadStore,
      thread_id: ThreadId,
  ) -> ThreadStoreResult<()> {
@@ -551,7 +551,7 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
  }
  
  pub(super) async fn shutdown_thread(
-@@ -325,6 +368,7 @@ pub(super) async fn shutdown_thread(
+@@ -333,6 +376,7 @@ pub(super) async fn shutdown_thread(
  ) -> ThreadStoreResult<()> {
      let mut pending_metadata = store.pending_thread_metadata.lock(thread_id).await;
      let _live_writer_guard = store.live_writer_locks.lock(thread_id).await;
@@ -559,7 +559,7 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
      let (recorder, rollout_id, history_mode) = live_writer_parts(store, thread_id).await?;
      let rollout_path = recorder.rollout_path().to_path_buf();
      if matches!(history_mode, ThreadHistoryMode::Legacy) {
-@@ -380,11 +424,18 @@ pub(super) async fn discard_thread(
+@@ -388,11 +432,18 @@ pub(super) async fn discard_thread(
          .await
          .remove(&thread_id)
          .ok_or(ThreadStoreError::ThreadNotFound { thread_id })?;
@@ -583,7 +583,7 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
  }
  
  async fn index_attached_thread(
-@@ -534,14 +585,16 @@ async fn write_and_project(
+@@ -535,14 +586,16 @@ async fn write_and_project(
      store: &LocalThreadStore,
      thread_id: ThreadId,
      write_op: RolloutWriteOp,
@@ -601,7 +601,7 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
      match write_op {
          RolloutWriteOp::AppendItems(items) => {
              let mut items = into_persisted_rollout_items(items, history_mode);
-@@ -549,6 +602,12 @@ async fn write_and_project(
+@@ -550,6 +603,12 @@ async fn write_and_project(
                  return Ok(());
              }
              let next = codex_rollout::stamp_item_ordinals(*cursor, &mut items);
@@ -614,7 +614,7 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
              recorder
                  .record_canonical_items(&items)
                  .await
-@@ -556,6 +615,11 @@ async fn write_and_project(
+@@ -557,6 +616,11 @@ async fn write_and_project(
              // Once queued, the recorder owns the batch even if flush is cancelled or retried.
              *cursor = next;
              recorder.flush().await.map_err(thread_store_io_error)?;
@@ -626,7 +626,7 @@ index 0c968163cad22cb95f28c4b6c62d3a11a0ef7bca..1f832e61b6848a9735f61b4b7bdc9176
          }
          RolloutWriteOp::Persist => recorder.persist().await.map_err(thread_store_io_error)?,
          RolloutWriteOp::Flush => recorder.flush().await.map_err(thread_store_io_error)?,
-@@ -584,6 +648,22 @@ async fn write_and_project(
+@@ -587,6 +651,22 @@ async fn write_and_project(
              warn!("failed to project durable rollout for {thread_id}: {err}");
          }
      }
@@ -710,13 +710,13 @@ index 43fd02855f2a7ef715937e23753ce95ee8a2f2a9..f2a2b03bf39e5cc7b16033cdb68f2c81
                      rollout_id,
                      history_mode,
 diff --git a/codex-rs/thread-store/src/local/model_context.rs b/codex-rs/thread-store/src/local/model_context.rs
-index bbe962200d610bd3ec8ee1ff54f5049d10f7ed4e..8f58ed7c6ff38ca68007ac004f8797861d919f01 100644
+index 7736f1e24aab5f6a7081779eda9e6679d3c19166..9df264bd70652b521b57cbbfb17d4dd124330358 100644
 --- a/codex-rs/thread-store/src/local/model_context.rs
 +++ b/codex-rs/thread-store/src/local/model_context.rs
-@@ -20,6 +20,11 @@ use crate::StoredModelContext;
+@@ -24,6 +24,11 @@ use crate::StoredModelContext;
  use crate::ThreadStoreError;
  use crate::ThreadStoreResult;
-
+ 
 +mod checkpoint;
 +
 +pub(super) use checkpoint::scan_checkpoint;
@@ -725,29 +725,54 @@ index bbe962200d610bd3ec8ee1ff54f5049d10f7ed4e..8f58ed7c6ff38ca68007ac004f879786
  #[cfg(test)]
  #[path = "model_context_tests.rs"]
  mod tests;
-@@ -74,12 +79,16 @@ pub(super) async fn load_from_rollout_path(
+@@ -74,14 +79,18 @@ pub(super) async fn load_from_rollout_path(
      }
-
+ 
      let items = if matches!(session_meta.meta.history_mode, ThreadHistoryMode::Paginated) {
 -        let lineage = store
 -            .resolve_rollout_lineage(thread_id, Some(path.to_path_buf()))
 -            .await?;
 -        let mut items = lineage
--            .read_with_fallback(store, scan_model_context_from_lineage)
+-            .read_with_fallback(store, |lineage| {
+-                scan_model_context_from_lineage(store.config.codex_home.as_path(), lineage)
+-            })
 -            .await?;
-+        let mut items = if let Some(items) = scan_current_checkpoint(path).await? {
++        let mut items = if let Some(items) = load_current_checkpoint(store, path).await? {
 +            items
 +        } else {
 +            let lineage = store
 +                .resolve_rollout_lineage(thread_id, Some(path.to_path_buf()))
 +                .await?;
 +            lineage
-+                .read_with_fallback(store, scan_model_context_from_lineage)
++                .read_with_fallback(store, |lineage| {
++                    scan_model_context_from_lineage(store.config.codex_home.as_path(), lineage)
++                })
 +                .await?
 +        };
          items.insert(0, RolloutItem::SessionMeta(Box::new(session_meta)));
          items
      } else {
+@@ -96,6 +105,20 @@ pub(super) async fn load_from_rollout_path(
+     })
+ }
+ 
++/// Hydrate checkpoint images using the ownership of the file that supplied them.
++pub(super) async fn load_current_checkpoint(
++    store: &LocalThreadStore,
++    path: &Path,
++) -> ThreadStoreResult<Option<Vec<RolloutItem>>> {
++    let Some(mut items) = scan_current_checkpoint(path).await? else {
++        return Ok(None);
++    };
++    rollout_image_hydration::hydrate_history_images(
++        store.config.codex_home.as_path(), path, &mut items, &Default::default(),
++    ).await?;
++    Ok(Some(items))
++}
++
+ /// Recover settings from the latest context without resolving images past the fork cutoff.
+ pub(super) async fn load_latest_fork_settings(
+     store: &LocalThreadStore,
 diff --git a/codex-rs/thread-store/src/local/model_context_tests.rs b/codex-rs/thread-store/src/local/model_context_tests.rs
 index 54533ab0e4b7dc9c8ecb5fedb3011f847df2ad0c..45e3300225f69d5cc61d39ba4ff67806a546893c 100644
 --- a/codex-rs/thread-store/src/local/model_context_tests.rs
