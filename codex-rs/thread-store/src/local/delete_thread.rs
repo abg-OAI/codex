@@ -237,14 +237,8 @@ async fn delete_threads_inner(
         let live_entry = store.live_recorders.lock().await.remove(&thread_id);
         if let Some(entry) = live_entry {
             stopped_writer = true;
-            writer_guards.push(entry.writer_lock);
-            entry
-                .recorder
-                .discard()
-                .await
-                .map_err(|err| ThreadStoreError::Internal {
-                    message: format!("failed to stop thread writer before deletion: {err}"),
-                })?;
+            writer_guards.push(entry.writer_lock.clone());
+            super::live_writer::discard_recorders(entry).await?;
         }
     }
     // A queued write may have saved the thread's first image during shutdown.
