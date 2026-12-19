@@ -80,6 +80,10 @@ impl<'a> LineageWalk<'a> {
         Ok(self.standalone)
     }
 
+    pub(in crate::local) fn store(&self) -> &'a LocalThreadStore {
+        self.store
+    }
+
     /// Opens all remaining ancestors, oldest first in the resulting lineage.
     pub(in crate::local) async fn finish(mut self) -> ThreadStoreResult<RolloutLineage> {
         self.resolve_all().await?;

@@ -1,6 +1,8 @@
 //! Exercise rollover through native readers, physical identities and append cursors.
 
 mod archive;
+mod cold_history;
+mod eviction;
 
 use super::*;
 use crate::CreateThreadParams;
@@ -358,8 +360,8 @@ async fn assert_native_turn_pages(
         assert_eq!(turn.turn_id, label);
         assert_eq!(turn.status, crate::StoredTurnStatus::Completed);
         assert_eq!(turn.items.len(), 2);
-        let user: serde_json::Value = serde_json::from_slice(&turn.items[0].item_json)?;
-        let agent: serde_json::Value = serde_json::from_slice(&turn.items[1].item_json)?;
+        let user: serde_json::Value = serde_json::to_value(&turn.items[0].payload)?;
+        let agent: serde_json::Value = serde_json::to_value(&turn.items[1].payload)?;
         assert_eq!(user["content"][0]["text"], format!("question {label}"));
         assert_eq!(agent["text"], format!("answer {label}"));
         cursor = page.next_cursor;
@@ -1018,6 +1020,87 @@ async fn cancelled_checkpoint_keeps_append_order() -> Result<(), Box<dyn std::er
     Ok(())
 }
 
+/// Both physical files use the live writer's image policy and the logical thread's ownership.
+#[tokio::test]
+async fn checkpoint_image_survives_rotation_cold_read_and_fork()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = TempDir::new()?;
+    let config = test_config(home.path());
+    let state = codex_state::StateRuntime::init(
+        config.sqlite.clone(),
+        config.default_model_provider_id.clone(),
+    )
+    .await?;
+    let store = LocalThreadStore::new(config, Some(state.clone()));
+    let id = ThreadId::new();
+    let mut params = create_params(&store, id);
+    params.metadata.rollout_image_mode = codex_rollout::RolloutImageMode::BlobReferences;
+    store.create_thread(params).await?;
+    store
+        .append_items(AppendThreadItemsParams {
+            thread_id: id,
+            items: compatibility_turn(id, "before")?,
+        })
+        .await?;
+    let sealed = store.live_rollout_path(id).await?;
+    codex_rollout::state_db::reconcile_rollout(
+        Some(&state),
+        &sealed,
+        "test-provider",
+        None,
+        &[],
+        Some(false),
+        None,
+    )
+    .await;
+    let url = "data:image/png;base64,Y2hlY2twb2ludA==";
+    let mut batch = checkpoint(id)?;
+    let RolloutItem::Compacted(compacted) = &mut batch[0] else {
+        unreachable!()
+    };
+    compacted.replacement_history = Some(
+        vec![serde_json::from_value::<codex_protocol::models::ResponseItem>(serde_json::json!({
+        "type": "message", "role": "user", "content": [{"type": "input_image", "image_url": url}]
+    }))?.into()],
+    );
+    store
+        .append_items(AppendThreadItemsParams {
+            thread_id: id,
+            items: batch,
+        })
+        .await?;
+    let current = store.live_rollout_path(id).await?;
+    assert_ne!(sealed, current);
+    for path in [&sealed, &current] {
+        let mut stored = crate::local::model_context::scan_current_checkpoint(path)
+            .await?
+            .unwrap();
+        assert_eq!(
+            codex_rollout::rollout_image_references(&mut stored).len(),
+            1
+        );
+        assert!(!std::fs::read_to_string(path)?.contains(url));
+    }
+    store.shutdown_thread(id).await?;
+    drop(store);
+    let cold = LocalThreadStore::new(test_config(home.path()), Some(state));
+    let loaded = cold
+        .load_latest_model_context(LoadThreadHistoryParams {
+            thread_id: id,
+            include_archived: false,
+        })
+        .await?;
+    assert!(serde_json::to_string(&loaded.items)?.contains(url));
+    let fork = cold
+        .prepare_fork(crate::PrepareForkParams {
+            thread_id: id,
+            boundary: crate::ForkBoundary::Latest,
+        })
+        .await?;
+    assert!(serde_json::to_string(&*fork.model_context)?.contains(url));
+    Ok(())
+}
+
 /// Repeated forks can reuse a complete checkpoint, but an intervening write requires a new one.
 #[tokio::test]
 async fn identical_checkpoint_does_not_copy_context_again() -> Result<(), Box<dyn std::error::Error>>
@@ -1204,6 +1287,7 @@ fn create_params(store: &LocalThreadStore, thread_id: ThreadId) -> CreateThreadP
             cwd: Some(store.config.codex_home.clone()),
             model_provider: "test-provider".into(),
             memory_mode: ThreadMemoryMode::Enabled,
+            rollout_image_mode: Default::default(),
         },
     }
 }
