@@ -1226,6 +1226,15 @@ impl Environment {
         }
     }
 
+    /// Probe the current executor for a command after a failed optional admission.
+    /// A stdio handshake may start again only before a session has been established.
+    pub async fn readmit_for_command(&self) -> Result<(), ExecServerError> {
+        match &self.remote_client {
+            Some(client) => client.readmit_for_command().await,
+            None => Ok(()),
+        }
+    }
+
     /// Returns whether the environment can serve a request without waiting or reconnecting.
     pub(crate) fn readiness_result(&self) -> Option<Result<(), ExecServerError>> {
         match &self.remote_client {
