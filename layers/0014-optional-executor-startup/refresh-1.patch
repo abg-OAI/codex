@@ -1,0 +1,101 @@
+diff --git a/codex-rs/core/src/saffron/executor_startup_tests.rs b/codex-rs/core/src/saffron/executor_startup_tests.rs
+index 6d1b7ef27912554d4a8d466fef79c14317c2e811..f94acfc4b99f94d6dd0ebbe4d601a070b9478c39 100644
+--- a/codex-rs/core/src/saffron/executor_startup_tests.rs
++++ b/codex-rs/core/src/saffron/executor_startup_tests.rs
+@@ -3,10 +3,16 @@
+ use super::*;
+ use crate::config::ConfigBuilder;
+ use crate::config::PermissionProfileSnapshot;
++use crate::session::SessionSettingsUpdate;
++use crate::session::step_context::StepContext;
++use crate::session::tests::make_session_and_context_with_rx;
++use crate::tasks::completion_test_support::CompletingTask;
+ use codex_exec_server::LOCAL_ENVIRONMENT_ID;
+ use codex_protocol::config_types::WindowsSandboxLevel;
+ use codex_protocol::models::PermissionProfile;
+ use codex_protocol::protocol::EnvironmentConfig;
++use codex_protocol::protocol::TurnAbortReason;
++use codex_protocol::protocol::TurnEnvironmentSelections;
+ use codex_protocol::sandbox::SandboxType;
+ use codex_utils_absolute_path::AbsolutePathBuf;
+ use codex_utils_path_uri::PathUri;
+@@ -15,6 +21,7 @@ use serde_json::Value;
+ use serde_json::json;
+ use tempfile::TempDir;
+ use tokio::net::TcpListener;
++use tokio::sync::Notify;
+ use tokio::sync::oneshot;
+ use tokio_tungstenite::accept_async;
+ use tokio_tungstenite::tungstenite::Message;
+@@ -284,6 +291,71 @@ async fn turn_workspace_readmission_keeps_the_thread_workspace_and_other_exclusi
+     assert_eq!(proposed, vec![defaults[0].clone(), excluded]);
+ }
+
++#[tokio::test]
++async fn executor_readmission_follows_the_execution_across_model_views() {
++    let (session, turn, _events) = make_session_and_context_with_rx().await;
++    let bindings = &session.services.turn_environments;
++    let (url, _started, _server) = executor(ExecutorBehavior::Ready).await;
++    bindings
++        .environment_manager()
++        .upsert_environment("laptop".to_string(), url, None)
++        .unwrap();
++    let mut laptop = selection("laptop", &turn.config);
++    laptop.config = EnvironmentConfigState::RetryableUnavailable;
++    let mut selections = bindings.selections();
++    selections.push(laptop.clone());
++    session
++        .update_settings(SessionSettingsUpdate {
++            environments: Some(TurnEnvironmentSelections::new(
++                turn.config.cwd.clone(),
++                selections,
++            )),
++            ..Default::default()
++        })
++        .await
++        .unwrap();
++
++    let start = || async {
++        let active = session
++            .new_turn_with_default_settings(turn.sub_id.clone(), Default::default())
++            .await;
++        session
++            .spawn_task(
++                Arc::clone(&active),
++                Vec::new(),
++                CompletingTask {
++                    finish: Arc::new(Notify::new()),
++                },
++            )
++            .await;
++        active
++    };
++    let first = StepContext::for_test(start().await);
++    let (stale, _) = bindings.prepare_readmission(laptop.clone()).await.unwrap();
++    session.abort_all_tasks(TurnAbortReason::Interrupted).await;
++
++    let current = start().await;
++    assert!(
++        session
++            .install_executor_readmission(&first, &laptop, stale)
++            .await
++            .is_err()
++    );
++    assert!(bindings.snapshot_now().resolve_env(Some("laptop")).is_err());
++
++    let view = current
++        .with_model("gpt-5.4".into(), &session.services.models_manager)
++        .await;
++    let step = StepContext::for_test(Arc::new(view));
++    let (prepared, _) = bindings.prepare_readmission(laptop.clone()).await.unwrap();
++    let admitted = session
++        .install_executor_readmission(&step, &laptop, prepared)
++        .await
++        .unwrap();
++    assert_eq!(admitted.selection.environment_id, "laptop");
++    session.abort_all_tasks(TurnAbortReason::Interrupted).await;
++}
++
+ #[tokio::test]
+ async fn inventory_timeout_keeps_an_admitted_executor_available() {
+     let home = TempDir::new().unwrap();

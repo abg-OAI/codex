@@ -328,10 +328,10 @@ index 9c2db421ef9a4e4c62a008268366df9d4957d2cb..bb94615eeb939dff81a3f88bd3d77850
  
                  let SamplingRequestResult {
 diff --git a/codex-rs/core/src/session/turn_input.rs b/codex-rs/core/src/session/turn_input.rs
-index bb1fd54eac43b97ff428ce44d48efc268a42a8a0..f3e5bab40e362267e9569a28e79b215783bbec96 100644
+index f81eaced7a98e21c911ea38bcaa2d31f3257f087..a35c2aca043957bfb2141458cd02880303e23de2 100644
 --- a/codex-rs/core/src/session/turn_input.rs
 +++ b/codex-rs/core/src/session/turn_input.rs
-@@ -939,6 +939,8 @@ impl Session {
+@@ -876,6 +876,8 @@ impl Session {
      ) {
          let mut state = self.state.lock().await;
          state.last_started_turn_id = Some(turn_id.to_owned());
@@ -340,10 +340,10 @@ index bb1fd54eac43b97ff428ce44d48efc268a42a8a0..f3e5bab40e362267e9569a28e79b2157
          if let Some(attribution) = attribution {
              state.pending_recorded_mail_sequence = 0;
              state.turn_attribution = Some(attribution);
-@@ -1217,6 +1219,7 @@ impl Session {
-                 );
-             }
-         }
+@@ -1151,6 +1153,7 @@ impl Session {
+                 additional_context: offer.additional_context,
+             }],
+         );
 +        crate::saffron::archive_self::cancel(self);
          if let Some(link) = active_task.span_link.clone() {
              link.add_to(dispatch_span);
@@ -370,25 +370,26 @@ index 62ed444935cc4f53fe51e9a18dbbfa68f520bba3..7856f1ca259aeaa32c426a61b54e6b92
              restored_turn_routing: None,
              auto_compact_window: AutoCompactWindow::new_with_ids(auto_compact_window_ids),
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index d68e08cf22007681627640b25eb4c19ba14a10b7..b8483f6770b54ce28119b73f88d0975d7830e500 100644
+index 50a2061ce8c1062ec183c9d57aa5c9f2c94fc631..796e3aa87083ce625f556351097397c678d34c11 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
-@@ -845,7 +845,10 @@ impl Session {
+@@ -758,7 +758,11 @@ impl Session {
                  .sampling_interrupt
                  .as_ref()
                  .is_some_and(SamplingInterrupt::is_requested);
--            if can_continue && !sampling_interrupted {
+-            if can_continue && !sampling_interrupted && task.pending_input.has_follow_up() {
 +            if can_continue
 +                && !sampling_interrupted
++                && task.pending_input.has_follow_up()
 +                && !crate::saffron::archive_self::terminal::pending(self, &turn_context)
 +            {
-                 let state = active_turn.turn_state.lock().await;
-                 if state.accepts_mailbox_delivery_for_current_turn()
-                     && !state.pending_input.is_empty()
-@@ -1140,16 +1143,25 @@ impl Session {
+                 return regular_output.map(|output| output.mcp_startup_requirements);
+             }
+             unadmitted_review =
+@@ -1048,16 +1052,25 @@ impl Session {
          }
          drop(outcome_handoff);
-         drop(ancestor_turn_retention_guard);
+         drop(ancestor_retention);
 +        let archival_handoff = crate::saffron::archive_self::finish(
 +            self,
 +            &turn_context,
@@ -415,7 +416,7 @@ index d68e08cf22007681627640b25eb4c19ba14a10b7..b8483f6770b54ce28119b73f88d0975d
          }
          None
 diff --git a/codex-rs/core/src/tasks/worker.rs b/codex-rs/core/src/tasks/worker.rs
-index ed6ff2b95dfdf8f1e314e09771c12e6a44d588f6..b2e2f2fe59c0992a1666dac1ae8b78922d89292b 100644
+index 09ce449c42995c29d3e4ae7b059a64e1b2cdef3e..eec4d4a5a6300a63a90b53f7df69062a0d722f34 100644
 --- a/codex-rs/core/src/tasks/worker.rs
 +++ b/codex-rs/core/src/tasks/worker.rs
 @@ -83,6 +83,7 @@ impl Session {
@@ -423,7 +424,7 @@ index ed6ff2b95dfdf8f1e314e09771c12e6a44d588f6..b2e2f2fe59c0992a1666dac1ae8b7892
                          && self.may_continue_sampling(&ctx).await
                          && !SamplingInterrupt::is_requested_for(self, &ctx).await
 +                        && !crate::saffron::archive_self::terminal::pending(self, &ctx)
-                         && self.input_queue.has_pending_input(&self.active_turn).await =>
+                         && matches!(self.has_input_for_sampling(&ctx).await, Ok(true)) =>
                  {
                      output.mcp_startup_requirements
 diff --git a/codex-rs/core/src/tools/parallel.rs b/codex-rs/core/src/tools/parallel.rs

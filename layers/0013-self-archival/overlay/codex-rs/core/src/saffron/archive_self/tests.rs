@@ -217,27 +217,21 @@ async fn accepted_steer_while_completion_waits_reopens_sampling() {
             CancellationToken::new(),
         )
         .await;
-    let active = session.active_turn.lock().await;
+    let mut active = session.active_turn.lock().await;
     let completion = session.on_task_finished(turn.clone(), result);
     tokio::pin!(completion);
     assert!(futures::poll!(completion.as_mut()).is_pending());
 
     // A successful steer commits its input and revokes archival under this lock.
-    let turn_state = &active.as_ref().unwrap().turn_state;
-    session
-        .input_queue
-        .extend_pending_input_for_turn_state(
-            turn_state.as_ref(),
-            vec![TurnInput::UserInput {
-                content: vec![ResolvedUserInput::Text {
-                    text: "Keep working instead.".into(),
-                    text_elements: Vec::new(),
-                }],
-                client_id: None,
-                metadata: Default::default(),
-            }],
-        )
-        .await;
+    let task = active.as_mut().unwrap().task_for_mut(&turn).unwrap();
+    task.pending_input.extend([TurnInput::UserInput {
+        content: vec![ResolvedUserInput::Text {
+            text: "Keep working instead.".into(),
+            text_elements: Vec::new(),
+        }],
+        client_id: None,
+        metadata: Default::default(),
+    }]);
     cancel(&session);
     drop(active);
 
@@ -246,12 +240,7 @@ async fn accepted_steer_while_completion_waits_reopens_sampling() {
         "accepted input must return to sampling"
     );
     assert!(!pending(&session));
-    assert!(
-        session
-            .input_queue
-            .has_pending_input(&session.active_turn)
-            .await
-    );
+    assert!(session.has_input_for_sampling(&turn).await.unwrap());
 }
 
 #[tokio::test]

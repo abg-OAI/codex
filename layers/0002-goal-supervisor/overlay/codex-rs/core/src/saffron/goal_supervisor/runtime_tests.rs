@@ -35,8 +35,10 @@ async fn passive_agent_mail_does_not_suppress_a_supervisor_spawn_attempt() {
 
     assert_eq!(runtime(&parent).state.lock().await.consecutive_failures, 1);
     assert_eq!(
-        parent.input_queue.drain_mailbox_input_items().await.0,
-        vec![crate::session::TurnInput::InterAgentCommunication(mail.into())]
+        parent.input_queue.drain_mailbox_input_items().await,
+        vec![crate::session::TurnInput::InterAgentCommunication(
+            mail.into()
+        )]
     );
 }
 
@@ -180,7 +182,7 @@ async fn active_goal_classifies_automatic_root_work_as_goal_continuation() {
         .lock()
         .await
         .as_ref()
-        .and_then(|active| active.task.as_ref())
+        .and_then(|active| active.task())
         .and_then(|task| task.turn_context.turn_metadata_state.current_turn_trigger());
 
     assert_eq!(turn_trigger.as_deref(), Some("goal"));

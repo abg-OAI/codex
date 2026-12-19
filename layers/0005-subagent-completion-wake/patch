@@ -590,7 +590,7 @@ index 5cd4a4b9755e8252bd27efb88b6b4b8b8b336d94..0f5743496116d2f25160e30b2ad6b74b
                      context,
                      start_options,
 diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
-index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92a1778a44 100644
+index 2eceeedf5b88d213137fcc5862c4c0110d13921f..14d7c3f474226eef052e0012d8e7a3ac4f9f7191 100644
 --- a/codex-rs/core/src/agent/control_tests.rs
 +++ b/codex-rs/core/src/agent/control_tests.rs
 @@ -30,9 +30,11 @@ use crate::context::SubagentNotification;
@@ -613,7 +613,7 @@ index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92
  use tokio::time::Duration;
  use tokio::time::sleep;
  use tokio::time::timeout;
-@@ -280,6 +283,13 @@ struct AgentControlHarness {
+@@ -295,6 +298,13 @@ struct AgentControlHarness {
      control: LocalAgentControl,
  }
  
@@ -627,7 +627,7 @@ index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92
  impl AgentControlHarness {
      async fn new() -> Self {
          let (home, config) = test_config().await;
-@@ -1040,6 +1050,7 @@ async fn send_inter_agent_communication_without_turn_queues_message_without_trig
+@@ -1170,6 +1180,7 @@ async fn send_inter_agent_communication_without_turn_queues_message_without_trig
          Op::InterAgentCommunication {
              communication: communication.clone(),
              start_options: Default::default(),
@@ -635,7 +635,7 @@ index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92
          },
      );
      let captured = harness
-@@ -1072,6 +1083,315 @@ async fn send_inter_agent_communication_without_turn_queues_message_without_trig
+@@ -1197,6 +1208,315 @@ async fn send_inter_agent_communication_without_turn_queues_message_without_trig
      ));
  }
  
@@ -855,7 +855,7 @@ index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92
 +        let mut active_turn = worker_thread.session.active_turn.lock().await;
 +        active_turn
 +            .as_mut()
-+            .and_then(|turn| turn.task.as_mut())
++            .and_then(|turn| turn.task_mut())
 +            .and_then(|task| task.ancestor_turn_retention_guard.take())
 +            .expect("active nested recipient should own ancestor retention")
 +    };
@@ -932,7 +932,7 @@ index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92
 +                .lock()
 +                .await
 +                .as_ref()
-+                .is_some_and(|turn| turn.task.is_some());
++                .is_some_and(|turn| turn.task().is_some());
 +            if successor_is_running {
 +                break;
 +            }
@@ -951,7 +951,7 @@ index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92
  #[tokio::test]
  async fn ensure_v2_agent_loaded_reloads_registered_unloaded_agent() {
      check_v2_agent_reload(V2ReloadRoute::Sender).await;
-@@ -1520,6 +1840,7 @@ async fn check_v2_agent_reload(route: V2ReloadRoute) {
+@@ -1657,6 +1977,7 @@ async fn check_v2_agent_reload(route: V2ReloadRoute) {
          Op::InterAgentCommunication {
              communication,
              start_options: Default::default(),
@@ -959,7 +959,7 @@ index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92
          },
      );
      let captured = harness
-@@ -4529,6 +4850,450 @@ fn terminal_result_writes_require_confirmation_after_the_parent_claims_mail() {
+@@ -4802,6 +5123,450 @@ fn terminal_result_writes_require_confirmation_after_the_parent_claims_mail() {
      assert_eq!(count.load(std::sync::atomic::Ordering::Acquire), 1);
  }
  
@@ -1410,7 +1410,7 @@ index 648d9e2a75dab245e79b38f75ba2037250af5a38..73f25b14407227746d84fea27b873b92
  #[tokio::test]
  async fn multi_agent_v2_completion_queues_message_for_direct_parent() {
      let harness = AgentControlHarness::new().await;
-@@ -4596,6 +5361,7 @@ async fn multi_agent_v2_completion_queues_message_for_direct_parent() {
+@@ -4870,6 +5635,7 @@ async fn multi_agent_v2_completion_queues_message_for_direct_parent() {
                  /*trigger_turn*/ false,
              ),
              start_options: Default::default(),
@@ -1683,17 +1683,18 @@ index 8205465932ea3f0d38a71b9018b09ce5340abdcf..ec3c315174b238a1ba80ab031197cea8
                      review(&sess, &config, sub.id.clone(), review_request).await;
                      false
 diff --git a/codex-rs/core/src/session/input_queue.rs b/codex-rs/core/src/session/input_queue.rs
-index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2de7f7b88a 100644
+index 43a710fce878297ebfbca1fad72616d1378cf99f..3de559ef2f8c235f53549ff421d12cafad840705 100644
 --- a/codex-rs/core/src/session/input_queue.rs
 +++ b/codex-rs/core/src/session/input_queue.rs
-@@ -1,5 +1,6 @@
+@@ -2,6 +2,7 @@ use super::session::Session;
+ use super::turn_context::TurnContext;
  use crate::agent::api::AgentControl;
  use crate::agent_communication::PENDING_MAILBOX_MESSAGES;
 +use crate::saffron::subagent_completion::AncestorTurnRetentionGuard;
  use crate::state::ActiveTurn;
- use crate::state::MailboxDeliveryPhase;
+ use crate::state::RunningTask;
  use crate::state::TurnState;
-@@ -189,15 +190,21 @@ pub(crate) struct PendingMailboxCommunication {
+@@ -197,15 +198,21 @@ pub(crate) struct PendingMailboxCommunication {
      pub(crate) communication: crate::PendingAgentMessage,
      start_options: TurnStartOptions,
      injected_after: Vec<ResponseItemEnvelope>,
@@ -1716,7 +1717,7 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
              _diagnostics_guard: PENDING_MAILBOX_MESSAGES.track(),
          }
      }
-@@ -239,7 +246,11 @@ impl InputQueue {
+@@ -247,7 +254,11 @@ impl InputQueue {
                      .take_mailbox(*thread_id)
                      .into_iter()
                      .map(|communication| {
@@ -1729,7 +1730,7 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
                      }),
              );
          }
-@@ -272,6 +283,32 @@ impl InputQueue {
+@@ -261,6 +272,32 @@ impl InputQueue {
          &self,
          communication: crate::PendingAgentMessage,
          start_options: TurnStartOptions,
@@ -1762,7 +1763,7 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
      ) {
          let mut pending = self.mailbox_pending_mails.lock().await;
          // Mail retained while unloaded precedes new submissions to the loaded session.
-@@ -279,6 +316,7 @@ impl InputQueue {
+@@ -268,6 +305,7 @@ impl InputQueue {
          pending.push_back(PendingMailboxCommunication::new(
              communication,
              start_options,
@@ -1770,8 +1771,8 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
          ));
          self.activity_tx.send_replace(InputQueueActivity::Mailbox);
      }
-@@ -358,6 +396,14 @@ impl InputQueue {
-                 }))
+@@ -323,6 +361,14 @@ impl InputQueue {
+                 .is_some_and(|(_, _, updates)| *updates.borrow())
      }
  
 +    /// Releases triggering work on shutdown while retaining queue-only mail for eviction.
@@ -1785,7 +1786,7 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
      pub(crate) async fn has_trigger_turn_mailbox_items(&self) -> bool {
          self.has_mailbox_items_matching(|mail| mail.trigger_turn)
              .await
-@@ -380,6 +426,31 @@ impl InputQueue {
+@@ -345,6 +391,31 @@ impl InputQueue {
          pending.drain(..).collect()
      }
  
@@ -1817,54 +1818,39 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
      pub(crate) async fn pending_wake_options(&self) -> Option<TurnStartOptions> {
          // Controller mail never triggers a turn. Leave it for the session that takes delivery.
          let mails = self.mailbox_pending_mails.lock().await;
-@@ -421,11 +492,35 @@ impl InputQueue {
+@@ -385,16 +456,24 @@ impl InputQueue {
+         Some(start_options)
      }
  
-     pub(crate) async fn drain_mailbox_input_items(&self) -> (Vec<TurnInput>, TurnStartOptions) {
--        let mut pending_mails = self.mailbox_pending_mails.lock().await;
--        self.read_mailbox(&mut pending_mails);
-+        self.drain_mailbox_input_items_inner(None).await
++    #[cfg(test)]
+     pub(crate) async fn drain_mailbox_input_items(&self) -> Vec<TurnInput> {
++        self.drain_mailbox_for_task(&mut Vec::new()).await
 +    }
 +
-+    pub(crate) async fn drain_mailbox_input_items_for_turn_state(
++    pub(crate) async fn drain_mailbox_for_task(
 +        &self,
-+        turn_state: &Mutex<TurnState>,
-+    ) -> (Vec<TurnInput>, TurnStartOptions) {
-+        self.drain_mailbox_input_items_inner(Some(turn_state)).await
-+    }
-+
-+    async fn drain_mailbox_input_items_inner(
-+        &self,
-+        turn_state: Option<&Mutex<TurnState>>,
-+    ) -> (Vec<TurnInput>, TurnStartOptions) {
-+        let mut pending_mails = VecDeque::from(self.drain_mailbox().await);
-+        if let Some(turn_state) = turn_state {
-+            turn_state
-+                .lock()
-+                .await
-+                .mailbox_ancestor_retention_guards
-+                .extend(
-+                    pending_mails
-+                        .iter_mut()
-+                        .filter_map(|mail| mail.ancestor_turn_retention_guard.take()),
-+                );
-+        }
-         let start_options = Self::trigger_turn_options(&pending_mails).unwrap_or_default();
-         let items = pending_mails
++        retention: &mut Vec<AncestorTurnRetentionGuard>,
++    ) -> Vec<TurnInput> {
+         let mut pending_mails = self.mailbox_pending_mails.lock().await;
+         self.read_mailbox(&mut pending_mails);
+-        pending_mails
 -            .drain(..)
-+            .into_iter()
-             .flat_map(|mail| {
-                 std::iter::once(TurnInput::InterAgentCommunication(mail.communication))
-                     .chain(mail.injected_after.into_iter().map(TurnInput::ResponseItem))
-@@ -490,6 +585,7 @@ impl InputQueue {
-             let mut turn_state = active_turn.turn_state.lock().await;
-             active_turn.prompts.clear();
-             turn_state.clear_pending_waiters();
-+            turn_state.mailbox_ancestor_retention_guards.clear();
-             std::mem::take(&mut turn_state.pending_input).items
-         };
-         // A terminal result still in the queue has no writer yet. Keep it available
-@@ -507,6 +603,7 @@ impl InputQueue {
+-            .flat_map(|mail| {
+-                std::iter::once(TurnInput::InterAgentCommunication(mail.communication))
+-                    .chain(mail.injected_after.into_iter().map(TurnInput::ResponseItem))
+-            })
+-            .collect()
++        let mut input = Vec::new();
++        for mail in pending_mails.drain(..) {
++            retention.extend(mail.ancestor_turn_retention_guard);
++            input.push(TurnInput::InterAgentCommunication(mail.communication));
++            input.extend(mail.injected_after.into_iter().map(TurnInput::ResponseItem));
++        }
++        input
+     }
+
+     /// Clear the stopped task's waiters. Return unread results to the mailbox.
+@@ -426,6 +505,7 @@ impl InputQueue {
                  pending.push_front(PendingMailboxCommunication::new(
                      communication,
                      TurnStartOptions::default(),
@@ -1872,45 +1858,18 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
                  ));
              }
          }
-@@ -609,7 +706,7 @@ impl InputQueue {
-         &self,
-         active_turn: &Mutex<Option<ActiveTurn>>,
-     ) -> (Vec<InputQueueEntry>, TurnStartOptions) {
--        let (pending_input, accepts_mailbox_delivery) = {
-+        let (pending_input, accepts_mailbox_delivery, turn_state) = {
-             let mut active = active_turn.lock().await;
-             match active.as_mut() {
-                 Some(active_turn) => {
-@@ -629,15 +726,25 @@ impl InputQueue {
-                     } else {
-                         Vec::new()
-                     };
--                    (pending_input, accepts_mailbox_delivery)
-+                    (
-+                        pending_input,
-+                        accepts_mailbox_delivery,
-+                        Some(Arc::clone(&active_turn.turn_state)),
-+                    )
-                 }
--                None => (Vec::new(), true),
-+                None => (Vec::new(), true, None),
-             }
-         };
-         if !accepts_mailbox_delivery {
-             return (pending_input, TurnStartOptions::default());
+@@ -460,7 +540,9 @@ impl InputQueue {
+             return Vec::new();
          }
--        let (mailbox_items, start_options) = self.drain_mailbox_input_items().await;
-+        let (mailbox_items, start_options) = match turn_state {
-+            Some(turn_state) => {
-+                self.drain_mailbox_input_items_for_turn_state(turn_state.as_ref())
-+                    .await
-+            }
-+            None => self.drain_mailbox_input_items().await,
-+        };
-         let mut pending_input = pending_input;
-         pending_input.extend(mailbox_items.into_iter().map(InputQueueEntry::from));
-         (pending_input, start_options)
-@@ -984,6 +1091,98 @@ mod tests {
+         // Finish waiting for the mailbox before taking either batch.
+-        let mailbox_items = self.drain_mailbox_input_items().await;
++        let mailbox_items = self
++            .drain_mailbox_for_task(&mut task.mailbox_ancestor_retention_guards)
++            .await;
+         if task.turn_context.config.multi_agent_v2.disable_native_tools {
+             task.turn_context
+                 .extension_data
+@@ -938,6 +1020,98 @@ mod tests {
          assert!(!input_queue.has_pending_mailbox_items().await);
      }
  
@@ -1941,7 +1900,7 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
 +            vec![TurnInput::InterAgentCommunication(queued.into())]
 +        );
 +        assert_eq!(
-+            input_queue.drain_mailbox_input_items().await.0,
++            input_queue.drain_mailbox_input_items().await,
 +            vec![TurnInput::InterAgentCommunication(triggering.into())]
 +        );
 +    }
@@ -1968,7 +1927,7 @@ index 37859b36b608754f4f42ca40440d5975053a8c6d..34e22bd29956293742db775ee334af2d
 +            vec![TurnInput::InterAgentCommunication(queued.into())]
 +        );
 +        assert_eq!(
-+            input_queue.drain_mailbox_input_items().await.0,
++            input_queue.drain_mailbox_input_items().await,
 +            vec![
 +                TurnInput::InterAgentCommunication(followup.into()),
 +                TurnInput::ResponseItem(correction),
@@ -2069,57 +2028,30 @@ index ad871395687a5a0d577ff978ceb5e8ce06b3c75b..f33041fa60c794385e49dc3e40152cbc
      ))
      .await;
      Ok(TurnInputSubmission::Accepted)
-diff --git a/codex-rs/core/src/state/turn.rs b/codex-rs/core/src/state/turn.rs
-index 8933a32175f6a8cb34099b18351b42e1f21bfaf0..e80ae269898b5cf585af420da210e71363163689 100644
---- a/codex-rs/core/src/state/turn.rs
-+++ b/codex-rs/core/src/state/turn.rs
-@@ -19,6 +19,7 @@ use tokio::sync::oneshot;
- 
- use super::TurnTokenUsage;
+diff --git a/codex-rs/core/src/state/active_turn.rs b/codex-rs/core/src/state/active_turn.rs
+index c67119a3f79d738b7d8754ef49c137a3a7ddfaf6..e5b52b32401d534241bd9fa78eee9490c3e375dd 100644
+--- a/codex-rs/core/src/state/active_turn.rs
++++ b/codex-rs/core/src/state/active_turn.rs
+@@ -6,6 +6,7 @@ use super::PendingApproval;
+ use super::TurnState;
  use crate::agent::types::AgentExecutionGuard;
+ use crate::codex_thread::TurnAdmissionState;
 +use crate::saffron::subagent_completion::AncestorTurnRetentionGuard;
- use crate::elicitation::PauseGuard;
  use crate::session::SamplingInterrupt;
  use crate::session::TurnInputQueue;
-@@ -112,11 +113,12 @@ pub(crate) struct RunningTask {
-     pub(crate) mcp_elicitation_cancellation: CancellationToken,
-     pub(crate) handle: AbortOnDropHandle<()>,
-     pub(crate) turn_context: Arc<TurnContext>,
--    pub(crate) _agent_execution_guard: Option<AgentExecutionGuard>,
-+    pub(crate) agent_execution_guard: Option<AgentExecutionGuard>,
-     // Drops after the execution permit on abort. The finalizer holds it until the turn clears.
+ use crate::session::prompts::Prompts;
+@@ -238,6 +239,9 @@ pub(crate) struct RunningTask {
      pub(crate) slot_released: Option<tokio_util::sync::DropGuard>,
      /// Follows the task into whichever finalizer claims its terminal event.
      pub(crate) outcome_handoff: Option<TaskTrackerToken>,
 +    pub(crate) ancestor_turn_retention_guard: Option<AncestorTurnRetentionGuard>,
++    /// Triggering mail retains its ancestors until the receiving task finishes.
++    pub(crate) mailbox_ancestor_retention_guards: Vec<AncestorTurnRetentionGuard>,
      pub(crate) _diagnostics_guard: GaugeGuard,
      // Timer recorded when the task drops to capture the full turn duration.
      pub(crate) _timer: Option<codex_otel::Timer>,
-@@ -129,6 +131,9 @@ pub(crate) struct TurnState {
-     pending_elicitations: HashMap<(String, RequestId), oneshot::Sender<ElicitationResponse>>,
-     pending_dynamic_tools: HashMap<String, oneshot::Sender<DynamicToolCallResult>>,
-     pub(crate) pending_input: TurnInputQueue,
-+    /// Leases transferred from triggering mailbox items stay with the active
-+    /// turn across the queued-to-running handoff and through its lifecycle.
-+    pub(crate) mailbox_ancestor_retention_guards: Vec<AncestorTurnRetentionGuard>,
-     mailbox_delivery_phase: MailboxDeliveryPhase,
-     pub(crate) tool_calls: u64,
-     pub(crate) has_memory_citation: bool,
-diff --git a/codex-rs/core/src/tasks/admission.rs b/codex-rs/core/src/tasks/admission.rs
-index a7b7f3ff5bb1fdd0b28a8350e0d4de4902307e8d..5e12a6ffefbde7708b31bd35793e3244e0f1d0aa 100644
---- a/codex-rs/core/src/tasks/admission.rs
-+++ b/codex-rs/core/src/tasks/admission.rs
-@@ -53,7 +53,7 @@ pub(super) async fn admit(
-     let input = context.take_initial_input().ok_or_else(|| {
-         CodexErr::Fatal("initial input missing from the task awaiting host admission".into())
-     })?;
--    task._agent_execution_guard = Some(guard);
-+    task.agent_execution_guard = Some(guard);
-     turn.admitted = true;
-     Ok(input)
- }
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index 644af0c41c8fdcdbd4269e47aa9a5bf503d9a11a..d68e08cf22007681627640b25eb4c19ba14a10b7 100644
+index c8bb4bf24ef9ae1054032162121efe6f8979ced5..50a2061ce8c1062ec183c9d57aa5c9f2c94fc631 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
 @@ -1,5 +1,7 @@
@@ -2130,20 +2062,7 @@ index 644af0c41c8fdcdbd4269e47aa9a5bf503d9a11a..d68e08cf22007681627640b25eb4c19b
  mod lifecycle;
  mod regular;
  mod review;
-@@ -102,6 +104,12 @@ pub(crate) enum InterruptedTurnHistoryMarker {
-     Developer,
- }
- 
-+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-+enum PendingWorkAfterAbort {
-+    Restart,
-+    Shutdown,
-+}
-+
- impl InterruptedTurnHistoryMarker {
-     pub(crate) fn from_config_and_version(
-         config: &Config,
-@@ -229,6 +237,9 @@ pub(crate) trait SessionTask: Send + Sync + 'static {
+@@ -229,6 +231,9 @@ pub(crate) trait SessionTask: Send + Sync + 'static {
      ) -> impl std::future::Future<Output = SessionTaskResult> + Send;
  }
  
@@ -2153,11 +2072,11 @@ index 644af0c41c8fdcdbd4269e47aa9a5bf503d9a11a..d68e08cf22007681627640b25eb4c19b
  impl Session {
      pub async fn spawn_task<T: SessionTask>(
          self: &Arc<Self>,
-@@ -365,15 +376,34 @@ impl Session {
-         };
-         debug_assert!(turn.task.is_none());
+@@ -390,9 +395,20 @@ impl Session {
+         self.bind_realtime_handoffs_to_turn(&input, &turn_context.sub_id)
+             .await;
          // Keep mail in its queue until a task owns it. Suspension can save it if it wins this lock.
--        let (pending_items, _) = self.input_queue.drain_mailbox_input_items().await;
+-        let pending_items = self.input_queue.drain_mailbox_input_items().await;
 +        let mut initial_mail = if task_kind == TaskKind::Regular && !input.is_empty() {
 +            self.input_queue
 +                .drain_queue_only_mailbox_input_items()
@@ -2165,9 +2084,10 @@ index 644af0c41c8fdcdbd4269e47aa9a5bf503d9a11a..d68e08cf22007681627640b25eb4c19b
 +        } else {
 +            Vec::new()
 +        };
-+        let (pending_items, _) = self
++        let mut mailbox_ancestor_retention_guards = Vec::new();
++        let pending_items = self
 +            .input_queue
-+            .drain_mailbox_input_items_for_turn_state(turn_state.as_ref())
++            .drain_mailbox_for_task(&mut mailbox_ancestor_retention_guards)
 +            .await;
          // A follow-up can carry injections from a previous turn. Claim their IDs before admission.
 -        for input in &pending_items {
@@ -2175,8 +2095,9 @@ index 644af0c41c8fdcdbd4269e47aa9a5bf503d9a11a..d68e08cf22007681627640b25eb4c19b
              if let TurnInput::ResponseItem(item) = input
                  && let Some(id) = item.item.id()
              {
-                 turn.injected_mail_ids.insert(id.clone());
-             }
+@@ -406,6 +422,15 @@ impl Session {
+                 .turn_timing_state
+                 .bind_milestone_watches(&watches);
          }
 +        let input = if initial_mail.is_empty() {
 +            input
@@ -2187,12 +2108,12 @@ index 644af0c41c8fdcdbd4269e47aa9a5bf503d9a11a..d68e08cf22007681627640b25eb4c19b
 +            initial_mail.extend(input);
 +            initial_mail
 +        };
-         self.input_queue
-             .extend_pending_input_for_turn_state(&turn_state, pending_items)
-             .await;
-@@ -411,6 +441,12 @@ impl Session {
-         // Native admission is synchronous, including unrestricted turns that have no guard.
-         turn.admitted = host_admission.is_none();
+         let host_admission = self.host_turn_admission();
+         let (admission, task_input) = match host_admission {
+             Some(_) => {
+@@ -425,6 +450,12 @@ impl Session {
+             ),
+         };
          self.publish_root_turn_cost(&turn_context);
 +        let ancestor_turn_retention_guard = crate::saffron::subagent_completion::retain_ancestors(
 +            self,
@@ -2200,114 +2121,97 @@ index 644af0c41c8fdcdbd4269e47aa9a5bf503d9a11a..d68e08cf22007681627640b25eb4c19b
 +            &turn_context.session_source,
 +            self.thread_id,
 +        );
-         let done_clone = Arc::clone(&done);
          let session = Arc::clone(self);
          let ctx = Arc::clone(&turn_context);
-@@ -471,9 +507,10 @@ impl Session {
-             },
-             cancellation_token,
-             turn_context: Arc::clone(&turn_context),
--            _agent_execution_guard: agent_execution_guard,
-+            agent_execution_guard,
-             slot_released: self.track_worker_slot(),
-             outcome_handoff,
-+            ancestor_turn_retention_guard,
-             _diagnostics_guard: ACTIVE_TURNS.track(),
-             _timer: timer,
-         };
-@@ -599,7 +636,11 @@ impl Session {
-         async move {
-             let had_active_turn = turn.is_some();
-             session
--                .abort_taken_tasks(turn, TurnAbortReason::Interrupted)
-+                .abort_taken_tasks(
-+                    turn,
-+                    TurnAbortReason::Interrupted,
-+                    PendingWorkAfterAbort::Restart,
-+                )
-                 .await;
-             if !had_active_turn {
-                 session.cancel_mcp_startup();
-@@ -608,14 +649,33 @@ impl Session {
+         let task_cancellation_token = cancellation_token.child_token();
+@@ -488,6 +519,8 @@ impl Session {
+                 admission,
+                 slot_released: self.track_worker_slot(),
+                 outcome_handoff,
++                ancestor_turn_retention_guard,
++                mailbox_ancestor_retention_guards,
+                 _diagnostics_guard: ACTIVE_TURNS.track(),
+                 _timer: timer,
+             }
+@@ -621,6 +654,22 @@ impl Session {
+         self.abort_claimed(closing, reason).await;
      }
  
-     pub async fn abort_all_tasks(self: &Arc<Self>, reason: TurnAbortReason) {
-+        self.abort_all_tasks_with_pending_work(reason, PendingWorkAfterAbort::Restart)
-+            .await;
-+    }
-+
-+    /// Aborts the active turn without starting a successor while shutdown saves pending input.
++    /// Stop the active task without starting a successor while shutdown saves pending input.
 +    pub(crate) async fn abort_all_tasks_for_shutdown(self: &Arc<Self>) {
-+        self.abort_all_tasks_with_pending_work(
-+            TurnAbortReason::Interrupted,
-+            PendingWorkAfterAbort::Shutdown,
-+        )
-+        .await;
++        let reason = TurnAbortReason::Interrupted;
++        let closing = self.claim_abort(self.active_turn.lock().await, &reason);
++        if let Some(closing) = closing {
++            self.finish_abort(
++                closing,
++                reason,
++                AbortScope::Shutdown,
++                /*error*/ None,
++                std::future::ready(()),
++            )
++            .await;
++        }
 +    }
 +
-+    async fn abort_all_tasks_with_pending_work(
-+        self: &Arc<Self>,
-+        reason: TurnAbortReason,
-+        pending_work: PendingWorkAfterAbort,
-+    ) {
-         let active = self.take_active_turn(self.active_turn.lock().await, &reason);
--        self.abort_taken_tasks(active, reason).await;
-+        self.abort_taken_tasks(active, reason, pending_work).await;
-     }
- 
-     async fn abort_taken_tasks(
+     async fn abort_claimed(
          self: &Arc<Self>,
-         active: Option<ActiveTurn>,
-         reason: TurnAbortReason,
-+        pending_work: PendingWorkAfterAbort,
-     ) {
-         let mut aborted_turn = false;
-         let mut active_turn_to_clear = None;
-@@ -643,7 +703,10 @@ impl Session {
-             // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
-             self.input_queue.clear_pending(&active_turn).await;
-         }
--        if reason == TurnAbortReason::Interrupted && aborted_turn {
-+        if pending_work == PendingWorkAfterAbort::Restart
-+            && reason == TurnAbortReason::Interrupted
-+            && aborted_turn
-+        {
-             self.maybe_start_turn_for_pending_work().await;
-         }
-     }
-@@ -770,6 +833,8 @@ impl Session {
-             outcome_handoff,
-             slot_released,
-             sampling_interrupted,
-+            agent_execution_guard,
-+            ancestor_turn_retention_guard,
-         ) = {
+         closing: Option<FinishingTask>,
+@@ -700,6 +749,7 @@ impl Session {
+             regular_output.is_some() && self.may_continue_sampling(&turn_context).await;
+         let (sampling_interrupted, unadmitted_review);
+         let (turn_state, finish_recording);
++        let (admission, ancestor_retention);
+         let (pending_input, outcome_handoff, slot_released) = {
              let mut active = self.active_turn.lock().await;
              let active_turn = active.as_mut()?;
-@@ -799,6 +864,8 @@ impl Session {
-                 task.outcome_handoff,
-                 task.slot_released,
-                 sampling_interrupted,
-+                task.agent_execution_guard,
+@@ -721,6 +771,11 @@ impl Session {
+             } = active_turn.finish()?;
+             (turn_state, finish_recording) = (state, recorded);
+             task.handle.detach();
++            admission = task.admission;
++            ancestor_retention = (
 +                task.ancestor_turn_retention_guard,
-             )
++                task.mailbox_ancestor_retention_guards,
++            );
+             (task.pending_input, task.outcome_handoff, task.slot_released)
          };
-         turn_context
-@@ -1065,12 +1132,14 @@ impl Session {
+         let initial_input = turn_context.take_initial_input();
+@@ -985,12 +1040,14 @@ impl Session {
          }
  
          let cleared_active_turn = self.clear_taskless_turn(&turn_state).await;
-+        drop(agent_execution_guard);
++        drop(admission);
          drop(slot_released);
          if private_guardian_completion {
              // The parent can request another review as soon as it receives this event.
              self.send_event(turn_context.as_ref(), event).await;
          }
          drop(outcome_handoff);
-+        drop(ancestor_turn_retention_guard);
++        drop(ancestor_retention);
          // A parent interrupt must not let an idle contributor restart the child.
          if cleared_active_turn && !sampling_interrupted {
              self.emit_thread_idle_lifecycle_if_idle(idle_cause).await;
+@@ -1220,10 +1277,10 @@ impl Session {
+         // A bulk abort releases waiting submissions before checking for work.
+         // A targeted abort (including a conditional Stop) checks first.
+         let resources = (state, prompts, waiters);
+-        if scope == AbortScope::All {
++        if matches!(scope, AbortScope::All | AbortScope::Shutdown) {
+             drop(resources);
+         }
+-        if interrupted {
++        if interrupted && scope != AbortScope::Shutdown {
+             self.maybe_start_turn_for_pending_work().await;
+         }
+     }
+@@ -1232,6 +1289,7 @@ impl Session {
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ pub(crate) enum AbortScope {
+     All,
++    Shutdown,
+     Targeted,
+     IfNoPendingInput,
+ }
 diff --git a/codex-rs/core/src/thread_manager.rs b/codex-rs/core/src/thread_manager.rs
 index 3d40069a1e8cead4c599dd62cbe1e11a66f35888..e19041e2a7af2eaac70417ca2716a9fb49b3ba1b 100644
 --- a/codex-rs/core/src/thread_manager.rs
@@ -3074,20 +2978,3 @@ index 16b96bbb9a41d133d51f4830b8da95db7659fa2f..4986ad91f3a501773f72ed81e3e0c686
          .chain(pending_input.iter().map(InputQueueEntry::input_and_context));
      let rejected_audio = !model_info.input_modalities.contains(&InputModality::Audio)
          && input
-diff --git a/codex-rs/core/src/tasks/mod_tests.rs b/codex-rs/core/src/tasks/mod_tests.rs
-index bfae5c87a790ca8a0ce5b9d6fa56fe5767f9806b..02841e6dd80e7333853d46b4aec348d5998981a9 100644
---- a/codex-rs/core/src/tasks/mod_tests.rs
-+++ b/codex-rs/core/src/tasks/mod_tests.rs
-@@ -819,7 +819,11 @@ async fn abort_drops_timing_guards_before_profile_completion(finished_before_wai
-         done.await;
-     }
-     session
--        .abort_taken_tasks(Some(turn), TurnAbortReason::Interrupted)
-+        .abort_taken_tasks(
-+            Some(turn),
-+            TurnAbortReason::Interrupted,
-+            super::PendingWorkAfterAbort::Restart,
-+        )
-         .await;
- 
-     let timing = &context.turn_timing_state;
