@@ -211,7 +211,7 @@ jobs:
         include:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-musl
-          - runner: ubuntu-24.04-arm
+          - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-musl
 
     steps:
@@ -284,6 +284,12 @@ jobs:
             echo "${CODEX_TAG} (${CODEX_COMMIT}) is not an ancestor of ${RELEASE_TAG}." >&2
             exit 1
           }
+
+      - name: Install Python for rusty_v8 on ARM64
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.12"
 
       - name: Configure rusty_v8 artifact overrides and verify checksums
         uses: ./.github/actions/setup-rusty-v8
