@@ -126,6 +126,7 @@ impl PostRecipient {
             .submit(Op::InterAgentCommunication {
                 communication,
                 start_options: TurnStartOptions::default(),
+                accepted: None,
             })
             .now_or_never();
         let outcome = match &submission {

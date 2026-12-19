@@ -1,5 +1,7 @@
 mod admission;
 mod compact;
+#[cfg(test)]
+pub(crate) mod completion_test_support;
 mod lifecycle;
 mod regular;
 mod review;
@@ -229,6 +231,9 @@ pub(crate) trait SessionTask: Send + Sync + 'static {
     ) -> impl std::future::Future<Output = SessionTaskResult> + Send;
 }
 
+/// Number of queued messages delivered before the task's original submission.
+pub(crate) struct InitialMailboxPrefix(pub(crate) usize);
+
 impl Session {
     pub async fn spawn_task<T: SessionTask>(
         self: &Arc<Self>,
@@ -390,9 +395,20 @@ impl Session {
         self.bind_realtime_handoffs_to_turn(&input, &turn_context.sub_id)
             .await;
         // Keep mail in its queue until a task owns it. Suspension can save it if it wins this lock.
-        let pending_items = self.input_queue.drain_mailbox_input_items().await;
+        let mut initial_mail = if task_kind == TaskKind::Regular && !input.is_empty() {
+            self.input_queue
+                .drain_queue_only_mailbox_input_items()
+                .await
+        } else {
+            Vec::new()
+        };
+        let mut mailbox_ancestor_retention_guards = Vec::new();
+        let pending_items = self
+            .input_queue
+            .drain_mailbox_for_task(&mut mailbox_ancestor_retention_guards)
+            .await;
         // A follow-up can carry injections from a previous turn. Claim their IDs before admission.
-        for input in &pending_items {
+        for input in initial_mail.iter().chain(&pending_items) {
             if let TurnInput::ResponseItem(item) = input
                 && let Some(id) = item.item.id()
             {
@@ -406,6 +422,15 @@ impl Session {
                 .turn_timing_state
                 .bind_milestone_watches(&watches);
         }
+        let input = if initial_mail.is_empty() {
+            input
+        } else {
+            turn_context
+                .extension_data
+                .insert(InitialMailboxPrefix(initial_mail.len()));
+            initial_mail.extend(input);
+            initial_mail
+        };
         let host_admission = self.host_turn_admission();
         let (admission, task_input) = match host_admission {
             Some(_) => {
@@ -425,6 +450,12 @@ impl Session {
             ),
         };
         self.publish_root_turn_cost(&turn_context);
+        let ancestor_turn_retention_guard = crate::saffron::subagent_completion::retain_ancestors(
+            self,
+            turn_context.multi_agent_version,
+            &turn_context.session_source,
+            self.thread_id,
+        );
         let session = Arc::clone(self);
         let ctx = Arc::clone(&turn_context);
         let task_cancellation_token = cancellation_token.child_token();
@@ -488,6 +519,8 @@ impl Session {
                 admission,
                 slot_released: self.track_worker_slot(),
                 outcome_handoff,
+                ancestor_turn_retention_guard,
+                mailbox_ancestor_retention_guards,
                 _diagnostics_guard: ACTIVE_TURNS.track(),
                 _timer: timer,
             }
@@ -621,6 +654,22 @@ impl Session {
         self.abort_claimed(closing, reason).await;
     }
 
+    /// Stop the active task without starting a successor while shutdown saves pending input.
+    pub(crate) async fn abort_all_tasks_for_shutdown(self: &Arc<Self>) {
+        let reason = TurnAbortReason::Interrupted;
+        let closing = self.claim_abort(self.active_turn.lock().await, &reason);
+        if let Some(closing) = closing {
+            self.finish_abort(
+                closing,
+                reason,
+                AbortScope::Shutdown,
+                /*error*/ None,
+                std::future::ready(()),
+            )
+            .await;
+        }
+    }
+
     async fn abort_claimed(
         self: &Arc<Self>,
         closing: Option<FinishingTask>,
@@ -700,6 +749,7 @@ impl Session {
             regular_output.is_some() && self.may_continue_sampling(&turn_context).await;
         let (sampling_interrupted, unadmitted_review);
         let (turn_state, finish_recording);
+        let (admission, ancestor_retention);
         let (pending_input, outcome_handoff, slot_released) = {
             let mut active = self.active_turn.lock().await;
             let active_turn = active.as_mut()?;
@@ -721,6 +771,11 @@ impl Session {
             } = active_turn.finish()?;
             (turn_state, finish_recording) = (state, recorded);
             task.handle.detach();
+            admission = task.admission;
+            ancestor_retention = (
+                task.ancestor_turn_retention_guard,
+                task.mailbox_ancestor_retention_guards,
+            );
             (task.pending_input, task.outcome_handoff, task.slot_released)
         };
         let initial_input = turn_context.take_initial_input();
@@ -985,12 +1040,14 @@ impl Session {
         }
 
         let cleared_active_turn = self.clear_taskless_turn(&turn_state).await;
+        drop(admission);
         drop(slot_released);
         if private_guardian_completion {
             // The parent can request another review as soon as it receives this event.
             self.send_event(turn_context.as_ref(), event).await;
         }
         drop(outcome_handoff);
+        drop(ancestor_retention);
         // A parent interrupt must not let an idle contributor restart the child.
         if cleared_active_turn && !sampling_interrupted {
             self.emit_thread_idle_lifecycle_if_idle(idle_cause).await;
@@ -1220,10 +1277,10 @@ impl Session {
         // A bulk abort releases waiting submissions before checking for work.
         // A targeted abort (including a conditional Stop) checks first.
         let resources = (state, prompts, waiters);
-        if scope == AbortScope::All {
+        if matches!(scope, AbortScope::All | AbortScope::Shutdown) {
             drop(resources);
         }
-        if interrupted {
+        if interrupted && scope != AbortScope::Shutdown {
             self.maybe_start_turn_for_pending_work().await;
         }
     }
@@ -1232,6 +1289,7 @@ impl Session {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AbortScope {
     All,
+    Shutdown,
     Targeted,
     IfNoPendingInput,
 }
