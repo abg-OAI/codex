@@ -217,7 +217,7 @@ async fn delete_threads_inner(
         _live_writer_guards.push(store.live_writer_locks.lock(thread_id).await);
     }
 
-    let mut writer_guards = store.acquire_writer_locks(&lock_thread_ids).await?;
+    let writer_guards = store.acquire_writer_locks(&lock_thread_ids).await?;
     let reference_index = scan_reference_index(store).await?;
     let mut thread_rollouts = thread_ids
         .iter()
@@ -237,7 +237,6 @@ async fn delete_threads_inner(
         let live_entry = store.live_recorders.lock().await.remove(&thread_id);
         if let Some(entry) = live_entry {
             stopped_writer = true;
-            writer_guards.push(entry.writer_lock.clone());
             super::live_writer::discard_recorders(entry).await?;
         }
     }
@@ -249,7 +248,8 @@ async fn delete_threads_inner(
         .iter()
         .any(|rollouts| !rollouts.paths.is_empty());
     for rollouts in thread_rollouts {
-        delete_thread_after_reference_check(store, rollouts).await?;
+        let writer = &writer_guards[&rollouts.thread_id];
+        delete_thread_after_reference_check(store, rollouts, writer).await?;
     }
 
     // Keep saved threads and their incoming spawn edges discoverable until
@@ -351,6 +351,7 @@ fn referenced_thread_error(thread_id: codex_protocol::ThreadId) -> ThreadStoreEr
 async fn delete_thread_after_reference_check(
     store: &LocalThreadStore,
     mut thread_rollouts: ThreadRollouts,
+    writer: &super::WriterLockGuard,
 ) -> ThreadStoreResult<()> {
     let thread_id = thread_rollouts.thread_id;
 
@@ -359,6 +360,7 @@ async fn delete_thread_after_reference_check(
     let _ = super::thread_history::history_db_for_delete(store).await?;
 
     for rollout_path in thread_rollouts.paths {
+        super::helpers::recover_checkpoint(&rollout_path, writer).await?;
         delete_rollout_file(store, rollout_path.as_path())?;
     }
     // History readers can project while a thread is live. Unlink the rollouts before
