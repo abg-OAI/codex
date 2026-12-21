@@ -282,32 +282,32 @@ index 949d008ed60b5813f53f6b2148c34e83ac4f7fe4..973df88036f310ff960d2cea89811eb2
                  if Some(segment.rollout_id()) == standalone_rollout_id {
                      segment.rollout_path = codex_rollout::materialize_rollout_for_reference(
 diff --git a/codex-rs/thread-store/src/local/rollout_lineage.rs b/codex-rs/thread-store/src/local/rollout_lineage.rs
-index f2f926e782299464cf6d5ceb0ccd287c63d7a508..9d3f403bceb84d00b9c980514ee2cbcadae78ae9 100644
+index 00fdb1b1e6bf200173403be94a5ff0b7b63c6ece..591ebc07ddbfaa05c850a9981ea7703fc9e2b0b8 100644
 --- a/codex-rs/thread-store/src/local/rollout_lineage.rs
 +++ b/codex-rs/thread-store/src/local/rollout_lineage.rs
-@@ -155,9 +155,11 @@ async fn managed_ancestor_path(
+@@ -156,9 +156,11 @@ async fn managed_ancestor_path(
      (codex_rollout::rollout_id_from_path(&path) == Some(rollout_id)).then_some(path)
  }
  
 +#[derive(PartialEq, Eq)]
  struct RolloutBounds {
-     standalone: bool,
+     metadata_eligible: bool,
      owner: ThreadId,
 +    subagent_history_start_ordinal: Option<u64>,
      start_ordinal: u64,
      parent: Option<HistoryPosition>,
      hides_parent: bool,
-@@ -343,6 +345,7 @@ impl RolloutBounds {
-                         codex_protocol::protocol::SessionSource::SubAgent(_)
-                     ),
+@@ -347,6 +349,7 @@ impl RolloutBounds {
+             return Ok(RolloutBounds {
+                 metadata_eligible,
                  owner: meta.meta.id,
 +                subagent_history_start_ordinal: meta.meta.subagent_history_start_ordinal,
                  start_ordinal: 1,
                  parent: None,
                  hides_parent: false,
-@@ -359,6 +362,7 @@ impl RolloutBounds {
-         Ok(RolloutBounds {
-             standalone: false,
+@@ -365,6 +368,7 @@ impl RolloutBounds {
+                 && meta.meta.forked_from_id.is_none()
+                 && !meta.meta.attached_thread,
              owner: meta.meta.id,
 +            subagent_history_start_ordinal: meta.meta.subagent_history_start_ordinal,
              start_ordinal,
@@ -385,11 +385,11 @@ index 0dd543014bcb85b0e014ea721793530c380dbcd8..2731aec14a1ad876d511f1a68f15f002
      /// A failed ancestor read can select another copy. An alternate may name a different
      /// parent, so resolve its lineage before retrying the read.
 diff --git a/codex-rs/thread-store/src/local/rollout_lineage/walk.rs b/codex-rs/thread-store/src/local/rollout_lineage/walk.rs
-index b72a721e3f530adb8eb12ae6f0c66f05f9a23c2f..a4038caf7476aeccd62e78eb2cc36afd69528302 100644
+index f96c4b1d0c9b2eaf3cc235fd4ea29f1a74329432..a26e830eefa275ec35c387b3d5014c72000fbadd 100644
 --- a/codex-rs/thread-store/src/local/rollout_lineage/walk.rs
 +++ b/codex-rs/thread-store/src/local/rollout_lineage/walk.rs
-@@ -80,6 +80,10 @@ impl<'a> LineageWalk<'a> {
-         Ok(self.standalone)
+@@ -73,6 +73,10 @@ impl<'a> LineageWalk<'a> {
+         )
      }
  
 +    pub(in crate::local) fn store(&self) -> &'a LocalThreadStore {
@@ -467,7 +467,7 @@ index 97c6178eab80038fb1b64ae4e441f15d8b73ab6f..fb6975b5ab747dfb42eca1e2e7f97f1d
                  .await
                  .map_err(thread_history_error)?;
 diff --git a/codex-rs/thread-store/src/local/thread_history/read.rs b/codex-rs/thread-store/src/local/thread_history/read.rs
-index de711038011464ec85695fafa53cc3d2a2d73d6c..4465e4c9f1484e0dbea8f4aacf259d607682c5ec 100644
+index 4ba51aa100f2c03b82d669654f154035da7de1ee..9c7f6555082524f695065dca04d962af6539b81b 100644
 --- a/codex-rs/thread-store/src/local/thread_history/read.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/read.rs
 @@ -139,6 +139,7 @@ pub(in crate::local) async fn list_turns(
@@ -477,8 +477,8 @@ index de711038011464ec85695fafa53cc3d2a2d73d6c..4465e4c9f1484e0dbea8f4aacf259d60
 +    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
      let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
      let page_options = TurnReadOptions {
-         include_sources: options.include_sources
-@@ -258,6 +259,7 @@ pub(in crate::local) async fn list_items(
+         include_sources: options.include_sources && store.turn_metadata_enabled().await,
+@@ -256,6 +257,7 @@ pub(in crate::local) async fn list_items(
      }
      validate_page_size(params.page_size)?;
      let pool = store.thread_history_db().await?;
@@ -486,7 +486,7 @@ index de711038011464ec85695fafa53cc3d2a2d73d6c..4465e4c9f1484e0dbea8f4aacf259d60
      let mut lineage = LineageWalk::for_history_page(store, params.thread_id);
      let mut page = page_item_rows(pool, &mut lineage, &params).await?;
      hydrate_projected_payloads(
-@@ -362,6 +364,7 @@ async fn load_inherited_summary_items(
+@@ -360,6 +362,7 @@ async fn load_inherited_summary_items(
      lineage: &mut LineageWalk<'_>,
      turn: &StoredTurnRow,
  ) -> ThreadStoreResult<(Option<u64>, Vec<StoredThreadItem>)> {
@@ -494,7 +494,7 @@ index de711038011464ec85695fafa53cc3d2a2d73d6c..4465e4c9f1484e0dbea8f4aacf259d60
      let lineage = lineage.resolve_all().await?;
      let source = find_turn(pool, lineage.iter().rev(), turn.turn_id.as_str()).await?;
      let Some(segment) = lineage
-@@ -370,6 +373,7 @@ async fn load_inherited_summary_items(
+@@ -368,6 +371,7 @@ async fn load_inherited_summary_items(
      else {
          return Ok((None, Vec::new()));
      };

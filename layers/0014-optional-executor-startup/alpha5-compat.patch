@@ -49,11 +49,11 @@ index 028a5af52c283be72a58603eb51096c5d85e0ecc..1a6890e7624ce7c7e16db52abc995ddc
      assert_eq!(child.snapshot().await.all_selections()[1], excluded);
      assert!(
 diff --git a/codex-rs/core/src/saffron/executor_startup.rs b/codex-rs/core/src/saffron/executor_startup.rs
-index 0df74b0533882fcf7b34f234b1f6c5b141ef570a..511333bda90f86073ca6d22c53c62b0eadac0441 100644
+index 30234f45f667baed6836d7fa2dfc22da219e73d0..242a69110d904d4b4b26908c0b405bfad6724a58 100644
 --- a/codex-rs/core/src/saffron/executor_startup.rs
 +++ b/codex-rs/core/src/saffron/executor_startup.rs
-@@ -157,17 +157,17 @@ async fn admit(
-         return Ok(());
+@@ -135,17 +135,17 @@ async fn admit(
+         return Ok(Vec::new());
      }
      let deadline = Instant::now() + STARTUP_BUDGET;
 -    let discovery = ThreadEnvironments::new(

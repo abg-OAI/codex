@@ -32,7 +32,7 @@ impl Session {
         let active = self.active_turn.lock().await;
         if active.is_some()
             || self.is_interrupted()
-            || self.input_queue.has_trigger_turn_mailbox_items().await
+            || self.input_queue.has_trigger_turn_mailbox_items()
         {
             return false;
         }

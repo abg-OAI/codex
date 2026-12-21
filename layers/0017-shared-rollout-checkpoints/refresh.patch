@@ -478,7 +478,7 @@ index a8d1e66e1c7748a723ff35bf895b89983695c3be..269c23be0118c03eac8059ab72dd9b0d
  pub(super) mod turn_sources;
  
 diff --git a/codex-rs/thread-store/src/local/thread_history/read.rs b/codex-rs/thread-store/src/local/thread_history/read.rs
-index bdb57e317e84f65255c3f535c4ad260ebc50488c..de711038011464ec85695fafa53cc3d2a2d73d6c 100644
+index 91e187c3eab7326afb5cd6d0eabe081799b3b77c..4ba51aa100f2c03b82d669654f154035da7de1ee 100644
 --- a/codex-rs/thread-store/src/local/thread_history/read.rs
 +++ b/codex-rs/thread-store/src/local/thread_history/read.rs
 @@ -68,6 +68,7 @@ pub(super) struct StoredTurnRow {
@@ -489,7 +489,7 @@ index bdb57e317e84f65255c3f535c4ad260ebc50488c..de711038011464ec85695fafa53cc3d2
  }
  
  #[derive(sqlx_macros::FromRow)]
-@@ -155,8 +156,11 @@ pub(in crate::local) async fn list_turns(
+@@ -153,8 +154,11 @@ pub(in crate::local) async fn list_turns(
      }
      let mut turns = Vec::with_capacity(page.rows.len());
      for turn in page.rows {
@@ -503,7 +503,7 @@ index bdb57e317e84f65255c3f535c4ad260ebc50488c..de711038011464ec85695fafa53cc3d2
              StoredTurnItemsView::Summary
                  if matches!(turn.status, StoredTurnStatus::Interrupted)
                      && turn.first_user_item_id.is_none()
-@@ -164,10 +168,11 @@ pub(in crate::local) async fn list_turns(
+@@ -162,10 +166,11 @@ pub(in crate::local) async fn list_turns(
              {
                  // Synthetic fork-boundary rows are interrupted without local summary IDs.
                  // Load their summary from the earliest visible source turn.
@@ -517,16 +517,16 @@ index bdb57e317e84f65255c3f535c4ad260ebc50488c..de711038011464ec85695fafa53cc3d2
                  turn.summary_items,
              ),
          };
-@@ -185,7 +190,7 @@ pub(in crate::local) async fn list_turns(
+@@ -183,7 +188,7 @@ pub(in crate::local) async fn list_turns(
              None
          };
          turns.push((
 -            ordinal,
 +            ordinals,
              StoredTurn {
-                 metadata_position: turn.metadata_position,
+                 metadata_source: turn.metadata_source,
                  cursor,
-@@ -204,11 +209,7 @@ pub(in crate::local) async fn list_turns(
+@@ -202,11 +207,7 @@ pub(in crate::local) async fn list_turns(
      }
      let items = turns
          .iter_mut()
@@ -539,7 +539,7 @@ index bdb57e317e84f65255c3f535c4ad260ebc50488c..de711038011464ec85695fafa53cc3d2
          .collect::<Vec<_>>();
      hydrate_projected_payloads(
          store,
-@@ -469,6 +470,8 @@ pub(super) fn stored_turn_row(row: sqlx::sqlite::SqliteRow) -> ThreadStoreResult
+@@ -472,6 +473,8 @@ pub(super) fn stored_turn_row(
          duration_ms: row.try_get("duration_ms")?,
          first_user_item_id: row.try_get("first_user_item_id")?,
          final_agent_item_id: row.try_get("final_agent_item_id")?,
@@ -548,7 +548,7 @@ index bdb57e317e84f65255c3f535c4ad260ebc50488c..de711038011464ec85695fafa53cc3d2
          summary_items: Vec::new(),
      })
  }
-@@ -560,7 +563,9 @@ pub(super) fn stored_thread_item_row(
+@@ -563,7 +566,9 @@ pub(super) fn stored_thread_item_row(
      })
  }
  
