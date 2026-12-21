@@ -65,6 +65,7 @@ pub(in crate::local) async fn list_realtime(
 }
 
 struct RealtimeSnapshot {
+    _eviction_lock: Option<std::fs::File>,
     head: ThreadId,
     projected_end: u64,
     ranges: Vec<RealtimeRange>,
@@ -106,6 +107,7 @@ async fn realtime_snapshot(
             .await?;
     // A new paginated thread can have a writer before its first durable record.
     let mut snapshot = RealtimeSnapshot {
+        _eviction_lock: None,
         head: resolved.as_ref().map_or(thread_id, |head| head.rollout_id),
         projected_end: 0,
         ranges: Vec::new(),
@@ -119,6 +121,8 @@ async fn realtime_snapshot(
     if resolved.is_none() {
         return Ok(snapshot);
     }
+    snapshot._eviction_lock =
+        Some(super::super::history_eviction_lock::read(store.config.sqlite.home()).await?);
     let mut lineage =
         super::super::rollout_lineage::LineageWalk::for_history_page(store, thread_id);
     let mut depth = 0;
@@ -138,12 +142,16 @@ async fn realtime_snapshot(
         {
             return Err(ThreadStoreError::Unsupported { operation });
         }
-        super::super::thread_history_materialization::materialize_to_sqlite(
-            store,
-            segment.rollout_id,
-            &segment.rollout_path,
-        )
-        .await?;
+        if let Some(end) = segment.end {
+            segment.project_prefix(store, end).await?;
+        } else {
+            super::super::thread_history_materialization::materialize_to_sqlite(
+                store,
+                segment.rollout_id,
+                &segment.rollout_path,
+            )
+            .await?;
+        }
         if depth == 0 {
             snapshot.projected_end = super::projection_state(store, segment.rollout_id)
                 .await?

@@ -157,6 +157,7 @@ async fn read_fork_history(
 ) -> ThreadStoreResult<(Option<HistoryPosition>, Vec<RolloutItem>, Option<String>)> {
     let source_segment = lineage.fork_source()?;
     if !matches!(boundary, ForkBoundary::Latest) {
+        let _read = super::history_eviction_lock::read(store.config.sqlite.home()).await?;
         for segment in lineage
             .segments()
             .iter()
