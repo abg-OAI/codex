@@ -343,7 +343,15 @@ impl Session {
             service_tier,
         } = update;
         let environments = environment_requests.map(|requests| {
-            TurnEnvironmentSelection::select_all(requests, &self.services.selected_capability_roots)
+            let mut selections = TurnEnvironmentSelection::select_all(
+                requests,
+                &self.services.selected_capability_roots,
+            );
+            crate::environment_selection::retain_unavailable_selections(
+                &self.services.turn_environments.selections(),
+                &mut selections,
+            );
+            selections
         });
         let updates_step_settings =
             updates_model_settings || approvals_reviewer.is_some() || request_country.is_some();
@@ -410,6 +418,7 @@ impl Session {
                     &self.services.turn_environments.environment_manager(),
                     proposed
                         .iter()
+                        .filter(|selection| !selection.config.is_unavailable())
                         .map(|selection| (selection.environment_id.as_str(), &selection.cwd)),
                 )
                 .map_err(|error| error.to_string())?;
