@@ -8,10 +8,10 @@ use crate::agents_md::discover_project_instructions;
 use crate::config::Config;
 use crate::environment_selection::ThreadEnvironments;
 use crate::environment_selection::TurnEnvironmentSnapshot;
-use crate::environment_selection::TurnEnvironmentState;
 use crate::environment_selection::retain_unavailable_selections;
 use crate::session::ExecutorDiscovery;
 use crate::session::ThreadEnvironmentDefaults;
+use crate::session::turn_context::TurnEnvironment;
 use crate::shell::Shell;
 use crate::shell_snapshot::ShellSnapshot;
 use codex_exec_server::EnvironmentManager;
@@ -70,19 +70,13 @@ pub(crate) async fn prepare(
         .get::<ImplicitSelection>()
         .is_some_and(|intent| intent.0);
     // A child can inherit its parent's restriction, but never the right to lift it.
-    for selected in &mut startup.selections {
+    let mut inherited = startup.inherited.all_selections();
+    for selected in startup.selections.iter_mut().chain(&mut inherited) {
         if selected.config == EnvironmentConfigState::RetryableUnavailable {
             selected.config = EnvironmentConfigState::Unavailable;
         }
     }
-    for environment in &mut startup.inherited.environments {
-        if let TurnEnvironmentState::Failed { selection, .. } = environment
-            && selection.config == EnvironmentConfigState::RetryableUnavailable
-        {
-            selection.config = EnvironmentConfigState::Unavailable;
-        }
-    }
-    retain_unavailable_selections(&startup.inherited.all_selections(), &mut startup.selections);
+    retain_unavailable_selections(&inherited, &mut startup.selections);
     let optional_secondaries = implicit
         && startup
             .manager
@@ -94,7 +88,9 @@ pub(crate) async fn prepare(
         instructions: Vec::new(),
         warnings: Vec::new(),
     };
-    if !startup.project_instructions_pinned {
+    let admitted = if startup.project_instructions_pinned {
+        Vec::new()
+    } else {
         admit(
             config,
             startup.manager,
@@ -104,29 +100,11 @@ pub(crate) async fn prepare(
             optional_secondaries,
             &mut result,
         )
-        .await?;
-    }
-    // Exclusions have no attachment, so they remain present even if the registry forgets the ID.
-    for selection in &result.selections {
-        if selection.config.is_unavailable() {
-            result
-                .inherited
-                .environments
-                .retain(|state| state_selection(state).environment_id != selection.environment_id);
-            result
-                .inherited
-                .environments
-                .push(unavailable(selection.clone()));
-        }
-    }
-    // The owner preserves ordering, including the original local primary.
-    result.inherited.environments.sort_by_key(|state| {
-        result
-            .selections
-            .iter()
-            .position(|selection| selection.environment_id == state_selection(state).environment_id)
-            .unwrap_or(usize::MAX)
-    });
+        .await?
+    };
+    result
+        .inherited
+        .apply_admission(&result.selections, admitted);
     Ok(result)
 }
 
@@ -138,7 +116,7 @@ async fn admit(
     executor_discovery: Option<&ExecutorDiscovery>,
     optional_secondaries: bool,
     result: &mut AdmittedEnvironments,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<TurnEnvironment>> {
     let remote: Vec<_> = result
         .selections
         .iter()
@@ -154,7 +132,7 @@ async fn admit(
         .cloned()
         .collect();
     if remote.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let deadline = Instant::now() + STARTUP_BUDGET;
     let discovery = ThreadEnvironments::new(
@@ -171,27 +149,12 @@ async fn admit(
     let snapshot = discovery.configured_snapshot_now();
     let mut pending = futures::stream::iter(remote)
         .map(|selection| {
-            let state = snapshot
-                .environments
-                .iter()
-                .find(|state| state_selection(state).environment_id == selection.environment_id)
-                .cloned();
+            let snapshot = &snapshot;
             async move {
                 let admitted = tokio::time::timeout_at(deadline, async {
-                    let state =
-                        state.ok_or_else(|| anyhow::anyhow!("executor is not registered"))?;
-                    if let TurnEnvironmentState::Starting(starting) = &state {
-                        starting.wait_until_ready().await?;
-                    }
-                    let snapshot = TurnEnvironmentSnapshot {
-                        environments: vec![state],
-                    }
-                    .refresh_readiness();
                     let environment = snapshot
-                        .turn_environments()
-                        .next()
-                        .ok_or_else(|| anyhow::anyhow!("executor is not ready"))?
-                        .clone();
+                        .resolve_for_startup(&selection.environment_id)
+                        .await?;
                     let instructions = discover_project_instructions(config, &environment).await?;
                     Ok::<_, anyhow::Error>((environment, instructions))
                 })
@@ -206,9 +169,6 @@ async fn admit(
     while let Some((selection, admitted)) = pending.next().await {
         match admitted {
             Ok((environment, instructions)) => {
-                result.inherited.environments.retain(|state| {
-                    state_selection(state).environment_id != selection.environment_id
-                });
                 admitted_remotes.push(environment);
                 result.instructions.push(instructions);
             }
@@ -249,32 +209,7 @@ async fn admit(
         )
         .await;
     }
-    result.inherited.environments.extend(
-        admitted_remotes
-            .into_iter()
-            .map(TurnEnvironmentState::Ready),
-    );
-    Ok(())
-}
-
-fn state_selection(state: &TurnEnvironmentState) -> &TurnEnvironmentSelection {
-    match state {
-        TurnEnvironmentState::Ready(environment) => &environment.selection,
-        TurnEnvironmentState::Starting(environment) => &environment.selection,
-        TurnEnvironmentState::Failed { selection, .. } => selection,
-    }
-}
-
-fn unavailable(selection: TurnEnvironmentSelection) -> TurnEnvironmentState {
-    TurnEnvironmentState::Failed {
-        required_skills: Vec::new(),
-        error: selection
-            .config
-            .failure_reason()
-            .unwrap_or("executor is unavailable for this thread")
-            .to_string(),
-        selection,
-    }
+    Ok(admitted_remotes)
 }
 
 #[cfg(test)]

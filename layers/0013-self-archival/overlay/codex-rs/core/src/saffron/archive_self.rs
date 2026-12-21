@@ -198,7 +198,7 @@ pub(crate) async fn finish(session: &Session, turn: &TurnContext, succeeded: boo
     if !succeeded
         || !terminal::requested(turn)
         || session.is_interrupted()
-        || session.input_queue.has_trigger_turn_mailbox_items().await
+        || session.input_queue.has_trigger_turn_mailbox_items()
     {
         request.cancel();
         return false;

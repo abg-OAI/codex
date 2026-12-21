@@ -214,6 +214,11 @@ async fn startup_retries_current_selections_and_respects_child_grants() {
         child.selections[1].config,
         EnvironmentConfigState::Unavailable
     );
+    assert_eq!(
+        child.inherited.get("missing").unwrap().selection(),
+        &child.selections[1]
+    );
+    assert!(child.inherited.resolve_env(Some("missing")).is_err());
     let restricted_child = prepare(
         &config,
         &init,

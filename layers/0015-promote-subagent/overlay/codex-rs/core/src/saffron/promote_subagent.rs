@@ -211,11 +211,7 @@ async fn promote(
         anyhow::ensure!(slot.is_none(), "subagent has an unfinished turn");
         anyhow::ensure!(
             !thread.session.has_outstanding_durable_sleep()
-                && !thread
-                    .session
-                    .input_queue
-                    .has_trigger_turn_mailbox_items()
-                    .await
+                && !thread.session.input_queue.has_trigger_turn_mailbox_items()
                 && !thread.should_retain_while_idle().await,
             "subagent has pending work"
         );

@@ -487,20 +487,22 @@ index 25bc97da3d5042a64adbea992347f3bbdaac61f7..f58570e5114a9a506304797cf4f6d0de
 +    assert!(!refreshed.text().contains("initial instructions"));
 +}
 diff --git a/codex-rs/core/src/environment_selection.rs b/codex-rs/core/src/environment_selection.rs
-index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c937688da 100644
+index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509f7103859 100644
 --- a/codex-rs/core/src/environment_selection.rs
 +++ b/codex-rs/core/src/environment_selection.rs
-@@ -56,7 +56,9 @@ use crate::shell_snapshot::ShellSnapshot;
+@@ -45,9 +45,11 @@ use crate::shell_snapshot::ShellSnapshot;
  use crate::shell_snapshot::SnapshotCredentialBrokerState;
  
  mod attachment;
 +mod readmission;
+ mod state;
+
  pub(crate) use attachment::EnvironmentAttachment;
 +pub(crate) use readmission::PreparedExecutor;
- 
- // Reject pathological selected cwd values at the environment-selection boundary.
- const MAX_TURN_ENVIRONMENT_CWD_BYTES: usize = 8 * 1024;
-@@ -271,7 +273,9 @@ fn resolve_selection_config(
+ pub(crate) use state::EnvironmentStatus;
+ pub(crate) use state::ResolveEnvError;
+ pub use state::TurnEnvironmentSnapshot;
+@@ -266,7 +268,9 @@ fn resolve_selection_config(
          ),
          config @ (EnvironmentConfigState::Ready(_)
          | EnvironmentConfigState::Pending
@@ -511,7 +513,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
      };
      selection.config = config;
      (selection, origin)
-@@ -383,6 +387,9 @@ pub(crate) struct ThreadEnvironments {
+@@ -378,6 +382,9 @@ pub(crate) struct ThreadEnvironments {
  }
  
  struct ThreadEnvironmentsState {
@@ -521,8 +523,8 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
      thread_defaults: ThreadEnvironmentDefaults,
      environments: Vec<SelectedTurnEnvironment>,
      connection_events: Option<ConnectionEventStreams>,
-@@ -547,6 +554,33 @@ impl TurnEnvironmentState {
-     }
+@@ -484,6 +491,33 @@ fn registered_environment(manager: &EnvironmentManager, id: &str) -> Option<Arc<
+     })
  }
  
 +/// Preserves thread-lifetime exclusions when callers regenerate an environment list.
@@ -555,7 +557,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
  impl ThreadEnvironments {
      #[allow(clippy::too_many_arguments)]
      pub(crate) fn from_selections(
-@@ -562,6 +596,12 @@ impl ThreadEnvironments {
+@@ -499,6 +533,12 @@ impl ThreadEnvironments {
          if let Some(discovery) = &executor_discovery {
              discovery.ensure_capacity(selections.len());
          }
@@ -565,10 +567,10 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
 +            .enumerate()
 +            .filter(|(_, selection)| selection.config.is_unavailable())
 +            .collect();
-         let mut captured: HashMap<_, _> = inherited
-             .environments
-             .into_iter()
-@@ -635,11 +675,13 @@ impl ThreadEnvironments {
+         let mut captured = inherited.into_states_by_id();
+         let mut delegated_ids = HashSet::new();
+         let mut seen = HashSet::with_capacity(selections.len());
+@@ -562,11 +602,13 @@ impl ThreadEnvironments {
              non_blocking_snapshots,
              executor_discovery,
              state: Mutex::new(ThreadEnvironmentsState {
@@ -582,7 +584,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
                  thread_defaults,
                  environments,
                  connection_events: None,
-@@ -647,6 +689,28 @@ impl ThreadEnvironments {
+@@ -574,6 +616,28 @@ impl ThreadEnvironments {
          }
      }
  
@@ -611,7 +613,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
      /// Attach the initial active selection after `SessionConfigured` so clients see only later
      /// connection changes. Startup discovery uses the configured bindings until this point.
      pub(crate) fn activate_configured(&self, tx_event: Sender<Event>) {
-@@ -674,6 +738,7 @@ impl ThreadEnvironments {
+@@ -601,6 +665,7 @@ impl ThreadEnvironments {
                  )
              })
              .collect();
@@ -619,7 +621,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
          state.connection_events = Some(connection_events);
      }
  
-@@ -819,6 +884,7 @@ impl ThreadEnvironments {
+@@ -746,6 +811,7 @@ impl ThreadEnvironments {
          let ThreadEnvironmentsState {
              thread_defaults,
              environments: current,
@@ -627,7 +629,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
              connection_events,
          } = state;
          let connection_events = connection_events.as_ref();
-@@ -851,7 +917,26 @@ impl ThreadEnvironments {
+@@ -778,7 +844,26 @@ impl ThreadEnvironments {
                          (attachment, Arc::new(guard))
                      })
              };
@@ -654,17 +656,18 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
              if !seen_environment_ids.insert(selected_environment.environment_id.as_str()) {
                  continue;
              }
-@@ -879,6 +964,9 @@ impl ThreadEnvironments {
+@@ -806,6 +891,10 @@ impl ThreadEnvironments {
                  let result = match &selected_environment.config {
                      EnvironmentConfigState::Ready(config) => Ok(config.clone()),
                      EnvironmentConfigState::Failed(error) => Err(error.clone()),
-+                    EnvironmentConfigState::Unavailable | EnvironmentConfigState::RetryableUnavailable => {
++                    EnvironmentConfigState::Unavailable
++                    | EnvironmentConfigState::RetryableUnavailable => {
 +                        Err("executor is unavailable for this thread".to_string())
 +                    }
                      EnvironmentConfigState::FromThread | EnvironmentConfigState::Pending => {
                          return Some(completion);
                      }
-@@ -1113,17 +1201,7 @@ impl ThreadEnvironments {
+@@ -1040,17 +1129,7 @@ impl ThreadEnvironments {
  
      /// Projects canonical selections back to caller input form without losing config ownership.
      pub(crate) fn selections(&self) -> Vec<TurnEnvironmentSelection> {
@@ -683,7 +686,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
      }
  
      /// A turn can temporarily select different executors from the thread defaults.
-@@ -1153,7 +1231,9 @@ impl ThreadEnvironments {
+@@ -1080,7 +1159,9 @@ impl ThreadEnvironments {
              EnvironmentConfigState::Ready(config) => Some(config),
              EnvironmentConfigState::FromThread
              | EnvironmentConfigState::Pending
@@ -694,7 +697,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
          }
      }
  
-@@ -1290,6 +1370,13 @@ impl ThreadEnvironments {
+@@ -1217,6 +1298,13 @@ impl ThreadEnvironments {
              .inspect_selected_capability_roots(&selected_capability_roots);
          status.ready_roots.retain(|root| {
              let CapabilityRootLocation::Environment { environment_id, .. } = &root.location;
@@ -708,7 +711,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
              environments
                  .iter()
                  .find(|environment| &environment.selection.environment_id == environment_id)
-@@ -1317,8 +1404,8 @@ impl ThreadEnvironments {
+@@ -1244,8 +1332,8 @@ impl ThreadEnvironments {
          configuration_ready: Option<PendingConfiguration>,
      ) -> TurnEnvironmentResult {
          let environment_id = &selection.environment_id;
@@ -719,7 +722,7 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
          }
  
          // Wait for the shared executor connection.
-@@ -1417,20 +1504,19 @@ impl ThreadEnvironments {
+@@ -1344,16 +1432,16 @@ impl ThreadEnvironments {
  
      /// Copies the current selection without waiting for any executor to connect.
      pub(crate) fn snapshot_now(&self) -> TurnEnvironmentSnapshot {
@@ -737,36 +740,21 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
 -    fn snapshot_state(state: &Mutex<ThreadEnvironmentsState>) -> TurnEnvironmentSnapshot {
 +    fn snapshot_state(&self, state: &Mutex<ThreadEnvironmentsState>) -> TurnEnvironmentSnapshot {
          // Keep the startup results, but not the senders that would keep removed Pending work alive.
--        let environments = state
--            .lock()
--            .unwrap_or_else(PoisonError::into_inner)
-+        let state = state.lock().unwrap_or_else(PoisonError::into_inner);
-+        let mut environments: Vec<_> = state
-             .environments
-             .iter()
-             .map(|environment| {
-@@ -1455,6 +1541,20 @@ impl ThreadEnvironments {
-                 })
-             })
-             .collect();
-+        for (index, selection) in &state.unavailable {
-+            environments.insert(
-+                (*index).min(environments.len()),
-+                TurnEnvironmentState::Failed {
-+                    selection: selection.clone(),
-+                    required_skills: Vec::new(),
-+                    error: selection
-+                        .config
-+                        .failure_reason()
-+                        .unwrap_or("executor is unavailable for this thread")
-+                        .to_string(),
-+                },
-+            );
-+        }
-         TurnEnvironmentSnapshot { environments }
+         let state = state.lock().unwrap_or_else(PoisonError::into_inner);
+         TurnEnvironmentSnapshot::from_starting(state.environments.iter().map(|environment| {
+@@ -1377,6 +1465,7 @@ impl ThreadEnvironments {
+                 },
+             }
+         }))
++        .with_unavailable(&state.unavailable)
      }
  
-@@ -1563,8 +1663,8 @@ impl TurnEnvironmentState {
+     /// Applies the same startup policy to an already captured selection without adopting newer ones.
+diff --git a/codex-rs/core/src/environment_selection/state.rs b/codex-rs/core/src/environment_selection/state.rs
+index 67a217393ada506b8133f617439f414c5aedc497..c2038172ebc016eb5a2e0e2cbc4396dbc88c9ab0 100644
+--- a/codex-rs/core/src/environment_selection/state.rs
++++ b/codex-rs/core/src/environment_selection/state.rs
+@@ -145,8 +145,8 @@ impl TurnEnvironmentState {
          resolved: Option<TurnEnvironmentResult>,
      ) -> Self {
          let required_skills = starting.attachment.environment.required_skills().to_vec();
@@ -774,19 +762,30 @@ index a69a1f551acafe7f6681ff6dfe2e003896922eae..6690a3e316e3a9f8ad3a1b20d80ff16c
 -            let error = error.clone();
 +        if let Some(error) = starting.selection.config.failure_reason() {
 +            let error = error.to_string();
-             return Self::Failed {
-                 required_skills,
-                 selection: starting
-@@ -1896,6 +1996,11 @@ impl TurnEnvironmentSnapshot {
+             return Self {
+                 lifecycle: Lifecycle::Failed {
+                     required_skills,
+diff --git a/codex-rs/core/src/environment_selection/state/snapshot.rs b/codex-rs/core/src/environment_selection/state/snapshot.rs
+index b8dc93d0db50fcd0bc9c16da47ad1c0b5ddcc000..1af306c50adf1a17031e5e37e8791bd10ff8ce79 100644
+--- a/codex-rs/core/src/environment_selection/state/snapshot.rs
++++ b/codex-rs/core/src/environment_selection/state/snapshot.rs
+@@ -31,6 +31,8 @@ use super::TurnEnvironmentState;
+ use crate::environment_selection::StartingTurnEnvironment;
+ use crate::session::turn_context::TurnEnvironment;
+
++mod admission;
++
+ /// Existing environment bindings captured for a turn. Internal child threads can
+ /// retain these bindings without resolving a different set of environments.
+ #[derive(Clone, Debug, Default)]
+@@ -337,6 +339,9 @@ impl TurnEnvironmentSnapshot {
                          .config_origin
                          .into_input_selection(environment.selection.clone()),
                  ),
-+                TurnEnvironmentState::Failed { selection, .. }
-+                    if selection.config.is_unavailable() =>
-+                {
++                Lifecycle::Failed { selection, .. } if selection.config.is_unavailable() => {
 +                    Some(selection.clone())
 +                }
-                 TurnEnvironmentState::Failed { .. } => None,
+                 Lifecycle::Failed { .. } => None,
              })
              .map(TurnEnvironmentSelection::into_request)
 diff --git a/codex-rs/core/src/environment_selection_snapshot_tests.rs b/codex-rs/core/src/environment_selection_snapshot_tests.rs
@@ -1330,7 +1329,7 @@ index d3714d1659b43540cefd5de35bcedad60e6b2f21..6dd021e349587e83f5acb54791439f0d
      #[derive(Deserialize)]
      struct TerminalSessionArgs {
 diff --git a/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs b/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
-index 90fe08712389a1f57f88754036b15f17625102e7..53cf784008daecf6f54d8c123fbdb76d1e33fa78 100644
+index 53850b65b76c4eea04d1708e3d157a44f7b7a7b8..6078a79088d5086ec97c845484a4cf63d6d48a02 100644
 --- a/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
 +++ b/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
 @@ -12,7 +12,6 @@ use crate::tools::context::ToolPayload;
@@ -1370,7 +1369,7 @@ index 90fe08712389a1f57f88754036b15f17625102e7..53cf784008daecf6f54d8c123fbdb76d
      }
 
      fn matches_kind(&self, payload: &ToolPayload) -> bool {
-@@ -472,6 +470,37 @@ impl CoreToolRuntime for ExecCommandHandler {
+@@ -472,6 +470,34 @@ impl CoreToolRuntime for ExecCommandHandler {
      }
  }
 
@@ -1388,14 +1387,11 @@ index 90fe08712389a1f57f88754036b15f17625102e7..53cf784008daecf6f54d8c123fbdb76d
 +        Ok(environment) => return Ok(ToolEnvironments::single_executor(environment)),
 +        Err(error) => error,
 +    };
-+    let selection = snapshot
-+        .environments
-+        .iter()
++    let selection = environment_id
++        .as_deref()
++        .and_then(|id| snapshot.get(id))
 +        .map(|state| state.selection())
-+        .find(|selection| {
-+            Some(&selection.environment_id) == environment_id.as_ref()
-+                && selection.config == EnvironmentConfigState::RetryableUnavailable
-+        });
++        .filter(|selection| selection.config == EnvironmentConfigState::RetryableUnavailable);
 +    let Some(selection) = selection.cloned() else {
 +        return Err(error.into());
 +    };

@@ -1149,12 +1149,12 @@ index 893a01ce5ad0bb1789d7b27ce5baad5f8a7a01e8..d3dfa5a32bb3fc33c5eba5c846a996a8
 +    }
 +}
 diff --git a/codex-rs/core/src/session/handlers.rs b/codex-rs/core/src/session/handlers.rs
-index 40b9fad8c39b576f249322423106576bf3df1d1e..5061cc0aecb8aa8cef2a182eeec447332a009b55 100644
+index 1503153cca5ec5df376dfa7662c7ae510ddd6b11..5e1f91628bb71da6875cbe837b352dbcc4b2393d 100644
 --- a/codex-rs/core/src/session/handlers.rs
 +++ b/codex-rs/core/src/session/handlers.rs
-@@ -94,6 +94,13 @@ pub async fn inter_agent_communication(
-         .enqueue_mailbox_communication(communication, start_options)
-         .await;
+@@ -192,6 +192,13 @@ pub async fn inter_agent_communication(
+     sess.input_queue
+         .enqueue_mailbox_communication(communication, start_options);
      crate::agent_communication::emit_agent_communication_receive(&sub_id);
 +    if trigger_turn {
 +        crate::saffron::goal_supervisor::claim_root_continuation(
@@ -1216,7 +1216,7 @@ index a21c2c95c932e6c15d169167b38e043fa02e8755..41fb97a037c9645fb87d744bb6db0d72
      #[instrument(name = "turn_context.make", level = "trace", skip_all)]
      pub(crate) fn make_turn_context(
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index ae2f871bddab881b4c235f07df198459e02c1d13..c8bb4bf24ef9ae1054032162121efe6f8979ced5 100644
+index 38e88d67d25c023ab0679b523e23537429e710e2..46b9594af0a631a3bce65a595cce54d99edcf599 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
 @@ -236,6 +236,11 @@ impl Session {
@@ -1253,7 +1253,7 @@ index ae2f871bddab881b4c235f07df198459e02c1d13..c8bb4bf24ef9ae1054032162121efe6f
          self.services
 @@ -542,7 +553,11 @@ impl Session {
          // Read the routing options now and leave the mail queued until task registration.
-         let wake_options = self.input_queue.pending_wake_options().await;
+         let wake_options = self.input_queue.pending_wake_options();
          let triggered = wake_options.is_some();
 -        let start_options = wake_options.unwrap_or(previous_options);
 +        let mut start_options = wake_options.unwrap_or(previous_options);

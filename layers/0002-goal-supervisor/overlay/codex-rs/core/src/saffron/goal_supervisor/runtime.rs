@@ -235,7 +235,7 @@ pub(crate) async fn start_checkin(
             owner: ContinuationOwner::RootTurn,
         });
     }
-    if parent.input_queue.has_trigger_turn_mailbox_items().await {
+    if parent.input_queue.has_trigger_turn_mailbox_items() {
         return Ok(CheckinStart::Deferred {
             owner: ContinuationOwner::TriggeringMailbox,
         });
@@ -312,7 +312,7 @@ pub(crate) async fn start_checkin(
 
     let _transition = Arc::clone(&runtime.transition).lock_owned().await;
     let parent_is_idle = parent.active_turn.lock().await.is_none();
-    let has_triggering_mail = parent.input_queue.has_trigger_turn_mailbox_items().await;
+    let has_triggering_mail = parent.input_queue.has_trigger_turn_mailbox_items();
     let owns_continuation = parent_is_idle
         && !has_triggering_mail
         && runtime.owns_continuation(continuation)

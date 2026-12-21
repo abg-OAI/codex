@@ -22,8 +22,7 @@ async fn passive_agent_mail_does_not_suppress_a_supervisor_spawn_attempt() {
     );
     parent
         .input_queue
-        .enqueue_mailbox_communication(mail.clone().into(), Default::default())
-        .await;
+        .enqueue_mailbox_communication(mail.clone().into(), Default::default());
     let goal = test_goal(parent.thread_id);
 
     assert!(
@@ -35,7 +34,7 @@ async fn passive_agent_mail_does_not_suppress_a_supervisor_spawn_attempt() {
 
     assert_eq!(runtime(&parent).state.lock().await.consecutive_failures, 1);
     assert_eq!(
-        parent.input_queue.drain_mailbox_input_items().await,
+        parent.input_queue.drain_mailbox_input_items(),
         vec![crate::session::TurnInput::InterAgentCommunication(
             mail.into()
         )]
@@ -46,20 +45,17 @@ async fn passive_agent_mail_does_not_suppress_a_supervisor_spawn_attempt() {
 async fn triggering_agent_mail_owns_continuation_before_a_supervisor_starts() {
     let (session, _) = make_session_and_context().await;
     let parent = Arc::new(session);
-    parent
-        .input_queue
-        .enqueue_mailbox_communication(
-            InterAgentCommunication::new(
-                AgentPath::try_from("/root/worker").expect("worker path"),
-                AgentPath::root(),
-                Vec::new(),
-                "continue now".to_string(),
-                /*trigger_turn*/ true,
-            )
-            .into(),
-            Default::default(),
+    parent.input_queue.enqueue_mailbox_communication(
+        InterAgentCommunication::new(
+            AgentPath::try_from("/root/worker").expect("worker path"),
+            AgentPath::root(),
+            Vec::new(),
+            "continue now".to_string(),
+            /*trigger_turn*/ true,
         )
-        .await;
+        .into(),
+        Default::default(),
+    );
 
     assert_eq!(
         start_checkin(&parent, &test_goal(parent.thread_id))
@@ -161,20 +157,17 @@ async fn active_goal_classifies_automatic_root_work_as_goal_continuation() {
         )
         .await
         .expect("active goal");
-    parent
-        .input_queue
-        .enqueue_mailbox_communication(
-            InterAgentCommunication::new(
-                AgentPath::try_from("/root/worker").expect("worker path"),
-                AgentPath::root(),
-                Vec::new(),
-                "worker finished".to_string(),
-                /*trigger_turn*/ true,
-            )
-            .into(),
-            Default::default(),
+    parent.input_queue.enqueue_mailbox_communication(
+        InterAgentCommunication::new(
+            AgentPath::try_from("/root/worker").expect("worker path"),
+            AgentPath::root(),
+            Vec::new(),
+            "worker finished".to_string(),
+            /*trigger_turn*/ true,
         )
-        .await;
+        .into(),
+        Default::default(),
+    );
 
     parent.maybe_start_turn_for_pending_work().await;
     let turn_trigger = parent
@@ -202,20 +195,17 @@ async fn passive_mail_waking_a_sleeping_root_retires_the_supervisor_owner() {
             id: "sleeping-root".to_string(),
             duration_ms: 60_000,
         });
-    parent
-        .input_queue
-        .enqueue_mailbox_communication(
-            InterAgentCommunication::new(
-                AgentPath::try_from("/root/worker").expect("worker path"),
-                AgentPath::root(),
-                Vec::new(),
-                "worker finished".to_string(),
-                /*trigger_turn*/ false,
-            )
-            .into(),
-            Default::default(),
+    parent.input_queue.enqueue_mailbox_communication(
+        InterAgentCommunication::new(
+            AgentPath::try_from("/root/worker").expect("worker path"),
+            AgentPath::root(),
+            Vec::new(),
+            "worker finished".to_string(),
+            /*trigger_turn*/ false,
         )
-        .await;
+        .into(),
+        Default::default(),
+    );
     let runtime = runtime(&parent);
     let continuation = runtime.claim_continuation();
     runtime.state.lock().await.active = Some(ActiveHelper {
@@ -358,20 +348,17 @@ async fn due_wake_with_passive_mail_becomes_a_durable_retry_after_spawn_failure(
         .set_goal_wake(&due_wake)
         .await
         .expect("persist due wake");
-    parent
-        .input_queue
-        .enqueue_mailbox_communication(
-            InterAgentCommunication::new(
-                AgentPath::try_from("/root/worker").expect("worker path"),
-                AgentPath::root(),
-                Vec::new(),
-                "worker finished".to_string(),
-                /*trigger_turn*/ false,
-            )
-            .into(),
-            Default::default(),
+    parent.input_queue.enqueue_mailbox_communication(
+        InterAgentCommunication::new(
+            AgentPath::try_from("/root/worker").expect("worker path"),
+            AgentPath::root(),
+            Vec::new(),
+            "worker finished".to_string(),
+            /*trigger_turn*/ false,
         )
-        .await;
+        .into(),
+        Default::default(),
+    );
 
     assert_eq!(
         start_checkin(&parent, &goal).await.expect("start check-in"),
@@ -384,7 +371,7 @@ async fn due_wake_with_passive_mail_becomes_a_durable_retry_after_spawn_failure(
         .expect("read retry")
         .expect("durable retry");
     assert!(retry.wake_at_ms > due_wake.wake_at_ms);
-    assert!(parent.input_queue.has_pending_mailbox_items().await);
+    assert!(parent.input_queue.has_pending_mailbox_items());
 }
 
 fn test_goal(thread_id: ThreadId) -> codex_state::ThreadGoal {

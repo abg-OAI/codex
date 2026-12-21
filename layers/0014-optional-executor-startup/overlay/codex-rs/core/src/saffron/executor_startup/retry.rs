@@ -2,7 +2,6 @@
 
 use super::STARTUP_BUDGET;
 use crate::agents_md::discover_project_instructions;
-use crate::environment_selection::TurnEnvironmentState;
 use crate::session::turn_context::TurnEnvironment;
 use crate::tools::context::ToolInvocation;
 use codex_protocol::protocol::TurnEnvironmentSelection;
@@ -48,17 +47,17 @@ async fn prepare_command(
         "executor workspace or permissions changed during admission; reissue the command"
     );
     if refreshed.loaded_agents_md != step.loaded_agents_md {
-        anyhow::bail!("Updated project instructions will be available in the next model step. Review them before reissuing this command. The command has not run.");
+        anyhow::bail!(
+            "Updated project instructions will be available in the next model step. Review them before reissuing this command. The command has not run."
+        );
     }
 
     let step = Arc::make_mut(&mut invocation.step_context);
-    let state = step
-        .environments
-        .environments
-        .iter_mut()
-        .find(|state| state.selection() == selection)
-        .ok_or_else(|| anyhow::anyhow!("executor is no longer selected"))?;
-    *state = TurnEnvironmentState::Ready(current.clone());
+    anyhow::ensure!(
+        step.environments
+            .replace_selection(selection, current.clone()),
+        "executor is no longer selected"
+    );
     step.executor_hook_sources.extend(
         refreshed
             .executor_hook_sources
