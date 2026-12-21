@@ -27,27 +27,31 @@ impl Session {
         {
             return None;
         }
+        let latest_status = history.iter().enumerate().rev().find_map(|(index, item)| {
+            let RolloutItem::EventMsg { event, .. } = item else {
+                return None;
+            };
+            agent_status_from_event(event).map(|status| (index, status))
+        });
+        // Cold resume needs an interruption after the checkpoint to restore its status.
+        // If it belongs to the frozen prefix, keep reading that prefix. Copying its
+        // event into the fork would also create a local turn in paginated history.
+        let terminal = if let Some((index, AgentStatus::Interrupted)) = latest_status {
+            if let ForkPersistence::Referenced {
+                inherited_item_count,
+                ..
+            } = self.fork_persistence
+                && index < inherited_item_count
+            {
+                return None;
+            }
+            Some(&history[index])
+        } else {
+            None
+        };
         let _persistence = self.persistence_repair.state.lock().await;
         let mut items = self.restart_checkpoint_items(&state, observation_clock_floor_ms);
-        // Cold resume derives interrupted status from the native event suffix. The
-        // replacement history covers model items, but does not carry this lifecycle state.
-        let latest_status = history.iter().rev().find(|item| {
-            matches!(item,
-            RolloutItem::EventMsg { event, .. } if agent_status_from_event(event).is_some())
-        });
-        if let Some(
-            terminal @ RolloutItem::EventMsg {
-                event: EventMsg::TurnAborted(event),
-                ..
-            },
-        ) = latest_status
-            && matches!(
-                event.reason,
-                TurnAbortReason::Interrupted | TurnAbortReason::BudgetLimited
-            )
-        {
-            items.push(terminal.clone());
-        }
+        items.extend(terminal.cloned());
         Some(items)
     }
 }

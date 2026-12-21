@@ -2330,8 +2330,21 @@ async fn thread_fork_freezes_active_paginated_turn_as_interrupted(
         .lines()
         .map(codex_rollout::parse_rollout_line)
         .collect::<Result<Vec<_>, _>>()?;
+    // A saved fork may already have appended its restart checkpoint.
+    let (fork_records, checkpoint) = child_rollout.split_at(4);
+    if !checkpoint.is_empty() {
+        assert!(matches!(
+            checkpoint,
+            [
+                RolloutLine { item: RolloutItem::Compacted(_), .. },
+                RolloutLine { item: RolloutItem::EventMsg { event: EventMsg::TokenCount(_), .. }, .. },
+                RolloutLine { item: RolloutItem::EventMsg { event: EventMsg::ThreadSettingsApplied(_), .. }, .. },
+                RolloutLine { item: RolloutItem::EventMsg { event: EventMsg::TurnAborted(aborted), .. }, .. },
+            ] if aborted.turn_id.as_deref() == Some("active-turn")
+        ));
+    }
     assert!(matches!(
-        child_rollout.as_slice(),
+        fork_records,
         [
             RolloutLine { item: RolloutItem::SessionMeta(_), .. },
             RolloutLine {
