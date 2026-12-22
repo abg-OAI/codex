@@ -137,3 +137,71 @@ impl Session {
         Ok(())
     }
 }
+
+impl Session {
+    /// Publish a prepared executor while the originating turn still grants its workspace.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "validate and publish both lists under the active turn and session locks"
+    )]
+    pub(crate) async fn install_executor_readmission(
+        &self,
+        step: &super::step_context::StepContext,
+        selection: &TurnEnvironmentSelection,
+        prepared: crate::environment_selection::PreparedExecutor,
+    ) -> anyhow::Result<crate::session::turn_context::TurnEnvironment> {
+        use codex_protocol::protocol::EnvironmentConfigState;
+        let active = self.active_turn.lock().await;
+        let mut state = self.state.lock().await;
+        let task = active
+            .as_ref()
+            .and_then(|active| active.task_for(&step.turn))
+            .filter(|task| !task.cancellation_token.is_cancelled())
+            .ok_or_else(|| anyhow::anyhow!("the retry's originating turn is no longer active"))?;
+        let bindings = &self.services.turn_environments;
+        let configuration = &mut state.session_configuration;
+        let mut current = bindings.selections();
+        let selected = current
+            .iter_mut()
+            .find(|current| *current == selection)
+            .ok_or_else(|| {
+                anyhow::anyhow!("executor selection or workspace changed during admission")
+            })?;
+        selected.config = EnvironmentConfigState::FromThread;
+
+        let mut inherited = configuration.environments.clone();
+        let thread_selection = inherited
+            .iter_mut()
+            .find(|s| {
+                s.environment_id == selection.environment_id
+                    && s.config == EnvironmentConfigState::RetryableUnavailable
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!("executor is no longer eligible for admission in this thread")
+            })?;
+        // A turn can use a different workspace. Only the workspace we probed can be admitted.
+        let update_thread = thread_selection == selection;
+        if update_thread {
+            thread_selection.config = EnvironmentConfigState::FromThread;
+        }
+        validate_environment_configs(
+            &current,
+            &self.features,
+            step.turn.config.spawn_environment_ids.as_deref(),
+        )?;
+        configuration.validate(&inherited)?;
+        self.validate_active_step_settings(
+            &task.turn_context,
+            &task.turn_context.next_step_settings.load(),
+            configuration,
+            &current,
+        )?;
+        if bindings.install_readmission(prepared, selection, update_thread)? {
+            configuration.environments = inherited;
+        }
+        Ok(bindings
+            .snapshot_now()
+            .resolve_env(Some(&selection.environment_id))?
+            .clone())
+    }
+}
