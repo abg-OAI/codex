@@ -110,7 +110,7 @@ index c42433529d0929eea2ec57b5a59451ed8bf4049d..2e2f910fc593b35ed39b8e0cae894ed2
      }
  }
 diff --git a/codex-rs/thread-store/src/local/live_writer/segments/tests/cold_history.rs b/codex-rs/thread-store/src/local/live_writer/segments/tests/cold_history.rs
-index 5ec8f559232f0a3485b8de470e3dbf317213ce03..32f9fdca08578ac466cfab9cab4f3c6caa9f519e 100644
+index 5ec8f559232f0a3485b8de470e3dbf317213ce03..a3ad189f85c2289730f3df584d06bb5de8e4479f 100644
 --- a/codex-rs/thread-store/src/local/live_writer/segments/tests/cold_history.rs
 +++ b/codex-rs/thread-store/src/local/live_writer/segments/tests/cold_history.rs
 @@ -159,7 +159,7 @@ async fn saved_fork_cursor_restores_only_its_visible_prefix()
@@ -122,15 +122,37 @@ index 5ec8f559232f0a3485b8de470e3dbf317213ce03..32f9fdca08578ac466cfab9cab4f3c6c
      assert_eq!(restored.next_cursor, warm.next_cursor);
      assert_eq!(cursor().await?, i64::try_from(cutoff.end_byte_offset)?);
      let unseen: i64 = sqlx::query_scalar(
-@@ -188,7 +188,7 @@ async fn saved_fork_cursor_restores_only_its_visible_prefix()
+@@ -187,8 +187,8 @@ async fn saved_fork_cursor_restores_only_its_visible_prefix()
+         .fetch_one(pool)
          .await?;
      assert_eq!(cached, 0);
-     let reread = store.list_items(item_page).await?;
+-    let reread = store.list_items(item_page).await?;
 -    assert_eq!(reread.items[0].item_json, warm.items[0].item_json);
++    let reread = store.list_items(item_page.clone()).await?;
 +    assert_eq!(reread.items[0].payload, warm.items[0].payload);
      assert_eq!(cursor().await?, i64::try_from(cutoff.end_byte_offset)?);
      let parent_page = store
          .list_turns(crate::ListTurnsParams {
+@@ -202,6 +202,19 @@ async fn saved_fork_cursor_restores_only_its_visible_prefix()
+         .await?;
+     assert_eq!(parent_page.turns[1].turn_id, "parent-only");
+     assert_eq!(parent_page.turns[1].items.len(), 2);
++
++    // Recovery replaces the pool and loses the turn index as well as the payloads.
++    pool.close().await;
++    let rebuilt = store.list_items(item_page).await?;
++    assert_eq!(rebuilt.items[0].payload, warm.items[0].payload);
++    let state = crate::local::thread_history::projection_state(&store, parent).await?;
++    assert_eq!(state.unwrap().next_byte_offset, cutoff.end_byte_offset);
++    crate::local::thread_history::delete_thread(&store, parent).await?;
++    assert!(
++        crate::local::thread_history::projection_state(&store, parent)
++            .await?
++            .is_none()
++    );
+     Ok(())
+ }
+
 diff --git a/codex-rs/thread-store/src/local/thread_history/read.rs b/codex-rs/thread-store/src/local/thread_history/read.rs
 index 4465e4c9f1484e0dbea8f4aacf259d607682c5ec..41ce15a0f87697b7e453f02137f7b6e18f1d5e73 100644
 --- a/codex-rs/thread-store/src/local/thread_history/read.rs

@@ -506,17 +506,17 @@ index d3dfa5a32bb3fc33c5eba5c846a996a8c918ae11..63957c93264bc3f05a964c6af88e8e69
 +    goal_edit::register_root_if_available(session, turn_context, registry);
  }
 diff --git a/codex-rs/state/src/lib.rs b/codex-rs/state/src/lib.rs
-index 4ae3394ed6762ddaa83b9dd8b92dc89f89a2cff0..2b6a2861e9f701afaf99a258d65ef5bd0cdaf0da 100644
+index db7f0e74f296aba885e5b18f5a5544c18851afad..36bf1a6771a1e6ca7506dd4bd11f79895f4383f6 100644
 --- a/codex-rs/state/src/lib.rs
 +++ b/codex-rs/state/src/lib.rs
-@@ -102,6 +102,7 @@ pub use runtime::RemoteControlEnrollmentRecord;
+@@ -106,6 +106,7 @@ pub use runtime::RemoteControlEnrollmentRecord;
  pub use runtime::SqliteIntegrityCheck;
  pub use runtime::SqliteQueueStore;
  pub use runtime::ThreadFilterOptions;
 +pub use runtime::ThreadGoalRevision;
+ pub use runtime::ThreadHistoryDb;
  pub use runtime::ThreadReadState;
  pub use runtime::backup_runtime_db_for_fresh_start;
- pub use runtime::collect_runtime_db_backups;
 diff --git a/codex-rs/state/src/runtime.rs b/codex-rs/state/src/runtime.rs
 index b28083f28ead121ecf730d5adbf5168f3deb0028..17325e148cbe33ff802f57559265bbd6ff08ab78 100644
 --- a/codex-rs/state/src/runtime.rs

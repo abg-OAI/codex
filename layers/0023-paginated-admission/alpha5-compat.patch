@@ -34,14 +34,14 @@ index ee0355b265f4541cee801383e7541be5ff31d196..cb535f62dc69d8aecad7c8e3142a5cd2
  use codex_thread_store::ResumeThreadParams;
  use codex_thread_store::ThreadPersistenceMetadata;
 diff --git a/codex-rs/tui/src/app_server_session.rs b/codex-rs/tui/src/app_server_session.rs
-index 5a7a631843ebf4b80e28b8256892a35809adcd88..aab8276b232dee89a8962ba6dfb2419946285a6c 100644
+index fd9239862892aa78b7b482867ea037a1f43b394a..d67fa4ef286fe66f5434e97b173bd3b9df308683 100644
 --- a/codex-rs/tui/src/app_server_session.rs
 +++ b/codex-rs/tui/src/app_server_session.rs
-@@ -42,7 +42,6 @@ pub(crate) use history::HISTORY_ITEM_PAGE_LIMIT;
+@@ -45,7 +45,6 @@ pub(crate) use history::HISTORY_ITEM_PAGE_LIMIT;
  pub(crate) use history::HISTORY_ITEM_SCAN_LIMIT;
  pub(crate) use history::HistoryHydrationScope;
  pub(crate) use history::INITIAL_HISTORY_TURN_LIMIT;
 -pub(crate) use history::IncompleteExport;
  pub(crate) use history::thread_items_page_params;
- pub(crate) use side_chat_history::SideChat;
- pub(crate) use side_chat_history::side_chat_prompt_preview;
+ pub(crate) use models::ModelQuery;
+ pub(crate) use models::list_models;

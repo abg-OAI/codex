@@ -2920,10 +2920,10 @@ index 6218afce134eb6a109a8b68af45dafc57d825eeb..b1d4371958b21a84c1bb2a3d1606194a
          }
      }
 diff --git a/codex-rs/core/src/session/turn_recording.rs b/codex-rs/core/src/session/turn_recording.rs
-index 16b96bbb9a41d133d51f4830b8da95db7659fa2f..4986ad91f3a501773f72ed81e3e0c68669088bc6 100644
+index 04a8d9b3f8d9fd9c2863f1242e1c00ea11953f34..0cc49b6f775a0bc240b2fdfc6bf88127aa6aed95 100644
 --- a/codex-rs/core/src/session/turn_recording.rs
 +++ b/codex-rs/core/src/session/turn_recording.rs
-@@ -115,6 +115,7 @@ pub(crate) async fn run_hooks_and_record_input_entries(
+@@ -186,6 +186,7 @@ pub(crate) async fn run_hooks_and_record_input_entries(
      let mut input_error = None;
      for input_item in recordable_inputs(
          sess,
@@ -2931,7 +2931,7 @@ index 16b96bbb9a41d133d51f4830b8da95db7659fa2f..4986ad91f3a501773f72ed81e3e0c686
          model_info,
          initial_input,
          pending_input,
-@@ -295,16 +296,21 @@ pub(super) type PendingToolContext = tokio::sync::Mutex<Vec<AdditionalContextSta
+@@ -377,6 +378,7 @@ pub(super) type PendingToolContext = tokio::sync::Mutex<Vec<SubmittedAdditionalC
  /// Yields usable input with its context in order, then reports unsupported audio after valid siblings can be recorded.
  fn recordable_inputs<'a>(
      sess: &Session,
@@ -2939,9 +2939,10 @@ index 16b96bbb9a41d133d51f4830b8da95db7659fa2f..4986ad91f3a501773f72ed81e3e0c686
      model_info: &ModelInfo,
      initial_input: &'a [TurnInput],
      pending_input: &'a [InputQueueEntry],
-     initial_context: Option<&'a SubmittedAdditionalContext>,
- ) -> impl Iterator<Item = CodexResult<(Cow<'a, TurnInput>, Option<&'a SubmittedAdditionalContext>)>>
- {
+@@ -388,10 +390,20 @@ fn recordable_inputs<'a>(
+         bool,
+     )>,
+ > {
 +    let submission_index = turn_context
 +        .extension_data
 +        .get::<crate::tasks::InitialMailboxPrefix>()
@@ -2949,8 +2950,14 @@ index 16b96bbb9a41d133d51f4830b8da95db7659fa2f..4986ad91f3a501773f72ed81e3e0c686
      let input = initial_input
          .iter()
          .enumerate()
--        .map(move |(index, item)| (item, initial_context.filter(|_| index == 0)))
-+        .map(move |(index, item)| (item, initial_context.filter(|_| index == submission_index)))
-         .chain(pending_input.iter().map(InputQueueEntry::input_and_context));
-     let rejected_audio = !model_info.input_modalities.contains(&InputModality::Audio)
-         && input
+-        .map(move |(index, item)| (item, initial_context.filter(|_| index == 0), false))
++        .map(move |(index, item)| {
++            (
++                item,
++                initial_context.filter(|_| index == submission_index),
++                false,
++            )
++        })
+         .chain(pending_input.iter().map(|entry| {
+             let (item, context) = entry.input_and_context();
+             (item, context, !entry.is_initial_submission)

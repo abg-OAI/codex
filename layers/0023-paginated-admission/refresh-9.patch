@@ -67,7 +67,7 @@ index b835178c29d6ffe28f0d5d109477f1f67b06060f..9e0f5b4160947210787aad2ba4f52519
            - function/wait
            - function/request_user_input_async
 diff --git a/codex-rs/tui/src/app_server_session/rollout_history_tests.rs b/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
-index 01ed1db3ccb53cd6e6d2fe1c2d4a5b7d55f5a50a..fd3b1b6d50c1e5f354d03345fe2866b12e10daad 100644
+index 01ed1db3ccb53cd6e6d2fe1c2d4a5b7d55f5a50a..5b4a9823b1e6267cc19096cc1bd83d889a27f419 100644
 --- a/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
 +++ b/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
 @@ -62,7 +62,7 @@ async fn resume_with_saved_server_profile() -> Result<()> {
@@ -79,3 +79,13 @@ index 01ed1db3ccb53cd6e6d2fe1c2d4a5b7d55f5a50a..fd3b1b6d50c1e5f354d03345fe2866b1
              home.path(),
              "2025-01-05T12-00-00",
              "2025-01-05T12:00:00Z",
+@@ -480,7 +480,8 @@ async fn stale_legacy_history_mode_is_revalidated_before_resume() -> Result<()>
+             .await
+             .is_err()
+     );
+-    assert_eq!(app_server.next_request_id, next_request_id + 2);
++    // A failed metadata lookup must stop before sending thread/resume.
++    assert_eq!(app_server.next_request_id, next_request_id + 1);
+
+     app_server.shutdown().await?;
+     Ok(())

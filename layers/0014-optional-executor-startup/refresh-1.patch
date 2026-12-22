@@ -1,5 +1,5 @@
 diff --git a/codex-rs/core/src/saffron/executor_startup_tests.rs b/codex-rs/core/src/saffron/executor_startup_tests.rs
-index 6d1b7ef27912554d4a8d466fef79c14317c2e811..f94acfc4b99f94d6dd0ebbe4d601a070b9478c39 100644
+index 38399b10e1b74378ab532d983bf6b7565fccfa4a..8f7e90c3ef4c0ead76ad38ca4a239c5a8b0feea5 100644
 --- a/codex-rs/core/src/saffron/executor_startup_tests.rs
 +++ b/codex-rs/core/src/saffron/executor_startup_tests.rs
 @@ -3,10 +3,16 @@
@@ -27,7 +27,7 @@ index 6d1b7ef27912554d4a8d466fef79c14317c2e811..f94acfc4b99f94d6dd0ebbe4d601a070
  use tokio::sync::oneshot;
  use tokio_tungstenite::accept_async;
  use tokio_tungstenite::tungstenite::Message;
-@@ -284,6 +291,71 @@ async fn turn_workspace_readmission_keeps_the_thread_workspace_and_other_exclusi
+@@ -289,6 +296,71 @@ async fn turn_workspace_readmission_keeps_the_thread_workspace_and_other_exclusi
      assert_eq!(proposed, vec![defaults[0].clone(), excluded]);
  }
 
@@ -99,3 +99,41 @@ index 6d1b7ef27912554d4a8d466fef79c14317c2e811..f94acfc4b99f94d6dd0ebbe4d601a070
  #[tokio::test]
  async fn inventory_timeout_keeps_an_admitted_executor_available() {
      let home = TempDir::new().unwrap();
+@@ -300,21 +372,25 @@ async fn inventory_timeout_keeps_an_admitted_executor_available() {
+     manager
+         .upsert_environment("remote".into(), url, None)
+         .unwrap();
+-    let mut inputs = startup(
++    let inputs = startup(
+         manager,
+         vec![selection("local", &config), selection("remote", &config)],
+     );
+-    inputs.executor_discovery = Some(Arc::default());
+     let mut init = ExtensionDataInit::new();
+     record_selection_intent(&mut init, true);
+     let _clock_guard = freeze_clock();
+-    let mut task = tokio::spawn(async move { prepare(&config, &init, inputs).await });
++    let mut task = tokio::spawn(async move {
++        let admitted = prepare(&config, &init, inputs).await.unwrap();
++        let discovery = ExecutorDiscoveryPrewarm::new(&config, Arc::default());
++        prewarm(&discovery, &admitted.inherited).await;
++        admitted
++    });
+     tokio::select! {
+         started = inventory_started => started.expect("executor received inventory request"),
+-        _ = &mut task => panic!("admission finished before prewarming the inventory"),
++        _ = &mut task => panic!("startup finished before prewarming the inventory"),
+     }
+     tokio::time::advance(STARTUP_BUDGET + Duration::from_millis(1)).await;
+-    let admitted = task.await.unwrap().unwrap();
++    let admitted = task.await.unwrap();
+     assert_eq!(
+         admitted
+             .inherited
+@@ -396,6 +472,5 @@ fn startup(
+         selections,
+         inherited: TurnEnvironmentSnapshot::default(),
+         project_instructions_pinned: false,
+-        executor_discovery: None,
+     }
+ }
