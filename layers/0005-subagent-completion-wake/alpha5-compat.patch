@@ -11,18 +11,6 @@ index 56e5cee84283edb98a7d344a8cd76fdc8365c015..71b1c1004499de28c5e2ebdd711e0be3
          _session: Arc<Session>,
          _turn_context: Arc<TurnContext>,
          _input: Vec<TurnInput>,
-diff --git a/codex-rs/ext/guardian-v3/src/persistent.rs b/codex-rs/ext/guardian-v3/src/persistent.rs
-index b0ffea140eaf1d5d3586bca0be938933ad058195..3777a1f7ed145c6400a8d0d2335f03c06a7b07eb 100644
---- a/codex-rs/ext/guardian-v3/src/persistent.rs
-+++ b/codex-rs/ext/guardian-v3/src/persistent.rs
-@@ -126,6 +126,7 @@ impl PostRecipient {
-             .submit(Op::InterAgentCommunication {
-                 communication,
-                 start_options: TurnStartOptions::default(),
-+                accepted: None,
-             })
-             .now_or_never();
-         let outcome = match &submission {
 diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
 index fa9457f24805c29426428fa88e1592c2b0246b7d..86a3dab56506850bfe53cdcbfe8848e13a554199 100644
 --- a/codex-rs/core/src/agent/control_tests.rs

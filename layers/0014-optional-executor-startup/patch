@@ -1150,10 +1150,10 @@ index 6690a3e316e3a9f8ad3a1b20d80ff16c937688da..5e3b89a5688cf30b041a6bac93883fb1
              .collect();
          Self {
 diff --git a/codex-rs/core/src/session/session.rs b/codex-rs/core/src/session/session.rs
-index 20f607ec800d48dd750c9a057cca5792a5e850e9..546e228f481ffb36311b05512f5866091c3ecc45 100644
+index ccc7caa521f2f183df2abe3136c9e4a4f42cacaf..51d4f1317fe9855685cd541fc22aedf7a780dbb4 100644
 --- a/codex-rs/core/src/session/session.rs
 +++ b/codex-rs/core/src/session/session.rs
-@@ -488,6 +488,10 @@ impl SessionConfiguration {
+@@ -489,6 +489,10 @@ impl SessionConfiguration {
          if let Some(environments) = &updates.environments {
              next_configuration.legacy_fallback_cwd = environments.legacy_fallback_cwd.clone();
              next_configuration.environments = environments.environments.clone();
@@ -1164,13 +1164,10 @@ index 20f607ec800d48dd750c9a057cca5792a5e850e9..546e228f481ffb36311b05512f586609
          }
          let cwd_changed = next_configuration.legacy_fallback_cwd != current_cwd;
          if let Some(runtime_workspace_roots) = &updates.runtime_workspace_roots {
-@@ -1211,6 +1215,32 @@ impl Session {
+@@ -1212,6 +1216,27 @@ impl Session {
              thread_id.to_string(),
              thread_extension_init,
          );
-+        let executor_discovery = (!skip_executor_capability_discovery
-+            && config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2))
-+        .then(|| thread_extension_data.get_or_init(super::ExecutorDiscovery::default));
 +        // Keep executor discovery out of the embedded startup/resume future.
 +        let admitted = Box::pin(crate::saffron::executor_startup::prepare(
 +            &config,
@@ -1188,27 +1185,39 @@ index 20f607ec800d48dd750c9a057cca5792a5e850e9..546e228f481ffb36311b05512f586609
 +                selections: environment_selections.to_vec(),
 +                inherited: inherited_environments.unwrap_or_default(),
 +                project_instructions_pinned: instructions.project_snapshot.is_some(),
-+                executor_discovery: executor_discovery.clone(),
 +            },
 +        ))
 +        .await?;
 +        let environment_selections = admitted.selections.as_slice();
-+        let inherited_environments = Some(admitted.inherited);
          crate::agent::turn_metrics::register_thread(
              &thread_extension_data,
              &session_source,
-@@ -1712,9 +1742,6 @@ impl Session {
+@@ -1712,7 +1737,6 @@ impl Session {
+             } else {
                  ShellSnapshot::disabled()
              };
-             let inherited_environments = inherited_environments.unwrap_or_default();
--            let executor_discovery = (!skip_executor_capability_discovery
--                && config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2))
--            .then(|| thread_extension_data.get_or_init(super::ExecutorDiscovery::default));
+-            let inherited_environments = inherited_environments.unwrap_or_default();
+             let executor_discovery = (!skip_executor_capability_discovery
+                 && config.features.enabled(Feature::ExecutorCapabilityDiscoveryV2))
+             .then(|| {
+@@ -1723,6 +1747,11 @@ impl Session {
+                     }),
+                 )
+             });
++            if let Some(discovery) = &executor_discovery
++                && instructions.project_snapshot.is_none()
++            {
++                crate::saffron::executor_startup::prewarm(discovery, &admitted.inherited).await;
++            }
              let turn_environments = Arc::new(ThreadEnvironments::from_selections(
                  environment_manager,
                  default_shell.clone(),
-@@ -1727,13 +1754,13 @@ impl Session {
-                 inherited_environments,
+@@ -1732,16 +1761,16 @@ impl Session {
+                 ),
+                 shell_snapshot,
+                 environment_selections,
+-                inherited_environments,
++                admitted.inherited,
                  config.features.enabled(Feature::DeferredExecutor),
                  executor_discovery,
 -            ));
@@ -1223,7 +1232,7 @@ index 20f607ec800d48dd750c9a057cca5792a5e850e9..546e228f481ffb36311b05512f586609
              // Keep discovery's future out of the large embedded startup/resume frame.
              let plugin_skill_warmup = Box::pin(warm_plugins_and_skills_for_session_init(
                  Arc::clone(&config),
-@@ -1761,7 +1788,7 @@ impl Session {
+@@ -1769,7 +1798,7 @@ impl Session {
                  otel.name = "session_init.thread_name_lookup",
              ));
              // A stalled instruction read can also block skill discovery on the same executor.
@@ -1232,7 +1241,7 @@ index 20f607ec800d48dd750c9a057cca5792a5e850e9..546e228f481ffb36311b05512f586609
                  // TODO(anp): Present AGENTS.md discovery errors more clearly to the user.
                  agents_md_manager
                      .refresh(config.as_ref(), &resolved_environments)
-@@ -1769,6 +1796,7 @@ impl Session {
+@@ -1777,6 +1806,7 @@ impl Session {
                  plugin_skill_warmup.map(Ok),
                  thread_name_lookup.map(Ok),
              )?;

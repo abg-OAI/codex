@@ -836,10 +836,10 @@ index bd5f08c5604c586731fec44b3c99ce6ece13d522..91a867320c72c2433a910337f6446d45
      for item in visible_export_items(thread.turns) {
          if let Some(cell) = export_activity_cell(&item) {
 diff --git a/codex-rs/tui/src/app_server_session.rs b/codex-rs/tui/src/app_server_session.rs
-index a8bfde149187a942543942924b7aafa702735df3..d45ca8ec7d979ebc312c77686d48814a9761ad01 100644
+index d95aa59f46ba6bbfd03f9e4da4da1fb24fd1ee8e..fd9239862892aa78b7b482867ea037a1f43b394a 100644
 --- a/codex-rs/tui/src/app_server_session.rs
 +++ b/codex-rs/tui/src/app_server_session.rs
-@@ -1778,17 +1774,15 @@ impl AppServerSession {
+@@ -1943,17 +1943,15 @@ impl AppServerSession {
              .check_namespace(&self.request_handle, &config.cwd)
              .await?;
          let fork_parent = match presentation {
@@ -864,10 +864,10 @@ index a8bfde149187a942543942924b7aafa702735df3..d45ca8ec7d979ebc312c77686d48814a
          let request_id = self.next_request_id();
          let mut launch = LaunchOverrides::for_session(&config, self.thread_params_mode());
          let tier = match config_source {
-@@ -1937,37 +1931,13 @@ impl AppServerSession {
-         }
-         self.thread_tool_transport()
-             .configure_mcp(&mut params.config);
+@@ -2098,37 +2096,13 @@ impl AppServerSession {
+         let caller = self
+             .thread_tool_transport()
+             .configure_mcp(&mut params.config, /*thread*/ None);
 -        let response: ThreadForkResponse = match self
 +        let response: ThreadForkResponse = self
              .request_handle
@@ -908,12 +908,12 @@ index a8bfde149187a942543942924b7aafa702735df3..d45ca8ec7d979ebc312c77686d48814a
          // A pending permission selection never changes the requested directory.
          let mismatch = if let ForkConfigSource::Session(Some(parent)) = config_source {
 diff --git a/codex-rs/tui/src/app_server_session/rollout_history.rs b/codex-rs/tui/src/app_server_session/rollout_history.rs
-index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e433419085fb41 100644
+index 4bb58d8a7c60ab6f4de990d789aba046b8ecf25f..455a0299b430c1158db538b8169d70d480361537 100644
 --- a/codex-rs/tui/src/app_server_session/rollout_history.rs
 +++ b/codex-rs/tui/src/app_server_session/rollout_history.rs
-@@ -4,17 +4,14 @@ use super::AppServerSession;
- use super::AppServerStartedThread;
+@@ -5,17 +5,14 @@ use super::AppServerStartedThread;
  use super::HistoryHydrationScope;
+ use super::ResumeClaim;
  use super::ResumeModelSettings;
 -use super::ThreadHistorySupport;
  use super::ThreadParamsMode;
@@ -929,9 +929,9 @@ index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e43341
  use codex_app_server_protocol::AskForApproval;
  use codex_app_server_protocol::ClientRequest;
  use codex_app_server_protocol::SortDirection;
-@@ -270,25 +267,24 @@ impl AppServerSession {
+@@ -368,25 +365,25 @@ impl AppServerSession {
              self.thread_tool_transport()
-                 .configure_mcp(&mut params.config);
+                 .configure_mcp(&mut params.config, Some(thread_id));
          }
 -        let paginated = self.history_support == ThreadHistorySupport::Paginated;
 -        let cached_legacy = paginated
@@ -944,6 +944,7 @@ index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e43341
 -            codex_rollout::try_acquire_rollout_maintenance_lock(config.codex_home.as_path())
 -                .ok()
 -                .flatten()
++        // Capture the receipt before the resume-time history boundary. Later results are delivered live.
 +        self.unread_revisions.remove(&thread_id);
 +        let mut metadata = Box::pin(self.thread_read(thread_id, /*include_turns*/ false)).await?;
 +        // A migration can finish between observing legacy history and acquiring its lock.
@@ -970,7 +971,7 @@ index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e43341
          // Launch search is absent from the saved thread. Restore it on cold
          // reconnects and side-chat reopens, leaving other attachments untouched.
          if matches!(
-@@ -296,9 +292,7 @@ impl AppServerSession {
+@@ -394,9 +391,7 @@ impl AppServerSession {
              ResumeModelSettings::Reconnect | ResumeModelSettings::PreserveSideConversation
          ) && self.thread_params_mode() == ThreadParamsMode::Embedded
              && !self.uses_embedded_app_server()
@@ -981,18 +982,20 @@ index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e43341
              && let Some(layer) = config
                  .config_layer_stack
                  .layers_high_to_low()
-@@ -314,9 +308,7 @@ impl AppServerSession {
+@@ -411,11 +406,7 @@ impl AppServerSession {
+         }
          // A fresh load applies managed rules. A loaded thread's sandbox summary
          // cannot confirm its proxy rules or filesystem restrictions.
-         if permission_overrides.confirm_preset
+-        if permission_overrides.confirm_preset
 -            && metadata
 -                .as_ref()
 -                .is_none_or(|thread| thread.status != ThreadStatus::NotLoaded)
-+            && metadata.status != ThreadStatus::NotLoaded
-         {
+-        {
++        if permission_overrides.confirm_preset && metadata.status != ThreadStatus::NotLoaded {
              if config.managed_network_requirements_enabled() {
                  color_eyre::eyre::bail!(
-@@ -336,47 +328,16 @@ impl AppServerSession {
+                     "Cannot verify managed network restrictions for --approve-for-me. Unload the conversation and retry."
+@@ -434,49 +425,18 @@ impl AppServerSession {
                  }
              }
          }
@@ -1009,6 +1012,8 @@ index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e43341
 +        params.exclude_turns = exclude_turns;
          let request_id = self.next_request_id();
 -        let exclude_turns = params.exclude_turns;
+         // A failed background resume may still be releasing this connection's subscription.
+         let mut subscribed = self.resume_locks.for_thread(thread_id).lock_owned().await;
 -        let resume_response = self
 +        let mut response: ThreadResumeResponse = self
              .request_handle
@@ -1046,9 +1051,9 @@ index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e43341
 +                bootstrap_request_error("thread/resume failed during TUI bootstrap", err)
 +            })?;
          // The server subscribed this connection even if we reject the payload.
-         if let Some(subscribed) = &mut self.attachment_subscribed {
-             *subscribed = true;
-@@ -400,8 +361,7 @@ impl AppServerSession {
+         if !self.preparing_saved_chat {
+             *subscribed = ResumeClaim::Foreground;
+@@ -535,8 +495,7 @@ impl AppServerSession {
                      request_id,
                      params: ThreadResumeParams {
                          thread_id: thread_id.to_string(),
@@ -1058,7 +1063,7 @@ index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e43341
                          ..Default::default()
                      },
                  })
-@@ -413,6 +373,7 @@ impl AppServerSession {
+@@ -549,6 +508,7 @@ impl AppServerSession {
                  );
              }
          }
@@ -1067,10 +1072,10 @@ index 4857598e5440cef693f39815177037ad7ba8b52d..aebc6156bb1c29bed7b9885aa9e43341
              local_settings,
              &config,
 diff --git a/codex-rs/tui/src/dynamic_tools.rs b/codex-rs/tui/src/dynamic_tools.rs
-index 8b112de7239272d238499c5ff79a6f9cc04292ce..aa821155d00d67e3fce2f4e6b93e6b367fd7f834 100644
+index 47c208d197dc26f0389f5f02b10451ac4fbe9f8b..d04cf2fa75134ad9aeab7ef51f2a3ec3182d1d73 100644
 --- a/codex-rs/tui/src/dynamic_tools.rs
 +++ b/codex-rs/tui/src/dynamic_tools.rs
-@@ -460,7 +460,10 @@ async fn execute_inner(
+@@ -549,7 +549,10 @@ async fn execute_inner(
                  }
                  Ok(page) => (page.data, page.next_cursor),
                  Err(TypedRequestError::Server { source, .. })
@@ -1082,7 +1087,7 @@ index 8b112de7239272d238499c5ff79a6f9cc04292ce..aa821155d00d67e3fce2f4e6b93e6b36
                  {
                      let response: ThreadReadResponse =
                          request(&handle, |request_id| ClientRequest::ThreadRead {
-@@ -559,19 +562,16 @@ async fn execute_inner(
+@@ -662,19 +665,16 @@ async fn execute_inner(
                  == ThreadHistoryMode::Paginated)
                  .then_some(ThreadHistoryMode::Paginated);
              let exclude_turns = source_thread.history_mode == ThreadHistoryMode::Paginated;
@@ -1106,7 +1111,7 @@ index 8b112de7239272d238499c5ff79a6f9cc04292ce..aa821155d00d67e3fce2f4e6b93e6b36
              let turn_start_params = crate::app_server_session::inherit_thread_start_settings(
                  &mut thread_start_params,
                  source,
-@@ -656,9 +656,10 @@ async fn execute_inner(
+@@ -780,9 +780,10 @@ async fn execute_inner(
                  let turns = match page {
                      Ok(page) => page.data,
                      Err(TypedRequestError::Server { source, .. })
@@ -1120,10 +1125,10 @@ index 8b112de7239272d238499c5ff79a6f9cc04292ce..aa821155d00d67e3fce2f4e6b93e6b36
                      {
                          let response: ThreadReadResponse =
                              request(&handle, |request_id| ClientRequest::ThreadRead {
-@@ -681,10 +682,8 @@ async fn execute_inner(
-                 None
-             };
-             let exclude_turns = thread.history_mode == ThreadHistoryMode::Paginated;
+@@ -808,10 +809,8 @@ async fn execute_inner(
+             let mut mcp_config = None;
+             let registration =
+                 mcp.and_then(|mcp| mcp.install(&mut mcp_config, /*thread*/ None));
 -            let response: ThreadForkResponse = request_with_history_fallback(
 -                &handle,
 -                exclude_turns,
@@ -1133,7 +1138,7 @@ index 8b112de7239272d238499c5ff79a6f9cc04292ce..aa821155d00d67e3fce2f4e6b93e6b36
                      request_id,
                      params: ThreadForkParams {
                          thread_id: thread_id.clone(),
-@@ -694,9 +693,8 @@ async fn execute_inner(
+@@ -821,9 +820,8 @@ async fn execute_inner(
                          config: mcp_config.clone(),
                          ..ThreadForkParams::default()
                      },
@@ -1143,22 +1148,22 @@ index 8b112de7239272d238499c5ff79a6f9cc04292ce..aa821155d00d67e3fce2f4e6b93e6b36
 +                })
 +                .await?;
              let forked_thread_id = response.thread.id.clone();
-             register_background_thread(
-                 app_event_tx,
-@@ -721,10 +719,8 @@ async fn execute_inner(
-             validate_prompt(&prompt, MAX_DELEGATED_INPUT_BYTES)?;
-             let thread = read_thread(&handle, &arguments.thread_id).await?;
-             let exclude_turns = thread.history_mode == ThreadHistoryMode::Paginated;
--            let resumed: ThreadResumeResponse = request_with_history_fallback(
+             if let Some(registration) = registration {
+                 registration
+@@ -872,10 +870,8 @@ async fn execute_inner(
+             if let Some(mcp) = mcp {
+                 mcp.install(&mut mcp_config, Some(thread_id));
+             }
+-            let mut resumed: ThreadResumeResponse = request_with_history_fallback(
 -                &handle,
 -                exclude_turns,
 -                |request_id, exclude_turns| ClientRequest::ThreadResume {
-+            let resumed: ThreadResumeResponse =
++            let mut resumed: ThreadResumeResponse =
 +                request(&handle, |request_id| ClientRequest::ThreadResume {
                      request_id,
                      params: ThreadResumeParams {
                          thread_id: arguments.thread_id.clone(),
-@@ -732,9 +728,8 @@ async fn execute_inner(
+@@ -883,9 +879,8 @@ async fn execute_inner(
                          config: mcp_config.clone(),
                          ..ThreadResumeParams::default()
                      },
@@ -1167,10 +1172,10 @@ index 8b112de7239272d238499c5ff79a6f9cc04292ce..aa821155d00d67e3fce2f4e6b93e6b36
 -            .await?;
 +                })
 +                .await?;
-             let daybreak_enabled = thread.daybreak_enabled.unwrap_or(false);
-             register_background_thread(
-                 app_event_tx,
-@@ -885,7 +880,7 @@ async fn execute_inner(
+             let mut subscription = PendingSubscription {
+                 handle: handle.clone(),
+                 target: app_event_tx.map(|tx| PendingTarget::Resumed(tx.clone(), thread_id)),
+@@ -1055,7 +1050,7 @@ async fn execute_inner(
                              let latest_turn = match turns_page {
                                  Ok(Ok(page)) => page.data.into_iter().next(),
                                  Ok(Err(TypedRequestError::Server { source, .. }))
@@ -1179,7 +1184,7 @@ index 8b112de7239272d238499c5ff79a6f9cc04292ce..aa821155d00d67e3fce2f4e6b93e6b36
                                          &source,
                                      ) =>
                                  {
-@@ -1224,29 +1219,6 @@ async fn request<T: DeserializeOwned>(
+@@ -1528,29 +1523,6 @@ async fn request<T: DeserializeOwned>(
          .map_err(|error| error.to_string())
  }
  

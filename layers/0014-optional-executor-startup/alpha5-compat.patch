@@ -49,10 +49,62 @@ index 028a5af52c283be72a58603eb51096c5d85e0ecc..1a6890e7624ce7c7e16db52abc995ddc
      assert_eq!(child.snapshot().await.all_selections()[1], excluded);
      assert!(
 diff --git a/codex-rs/core/src/saffron/executor_startup.rs b/codex-rs/core/src/saffron/executor_startup.rs
-index 30234f45f667baed6836d7fa2dfc22da219e73d0..242a69110d904d4b4b26908c0b405bfad6724a58 100644
+index 30234f45f667baed6836d7fa2dfc22da219e73d0..f5e1155140890781abfcae29c1c5f6cf3a2fae5f 100644
 --- a/codex-rs/core/src/saffron/executor_startup.rs
 +++ b/codex-rs/core/src/saffron/executor_startup.rs
-@@ -135,17 +135,17 @@ async fn admit(
+@@ -9,7 +9,7 @@ use crate::config::Config;
+ use crate::environment_selection::ThreadEnvironments;
+ use crate::environment_selection::TurnEnvironmentSnapshot;
+ use crate::environment_selection::retain_unavailable_selections;
+-use crate::session::ExecutorDiscovery;
++use crate::session::ExecutorDiscoveryPrewarm;
+ use crate::session::ThreadEnvironmentDefaults;
+ use crate::session::turn_context::TurnEnvironment;
+ use crate::shell::Shell;
+@@ -46,7 +46,6 @@ pub(crate) struct StartupEnvironments {
+     pub(crate) selections: Vec<TurnEnvironmentSelection>,
+     pub(crate) inherited: TurnEnvironmentSnapshot,
+     pub(crate) project_instructions_pinned: bool,
+-    pub(crate) executor_discovery: Option<Arc<ExecutorDiscovery>>,
+ }
+
+ /// Admitted selections, reusable bindings and completed instruction discovery.
+@@ -96,7 +95,6 @@ pub(crate) async fn prepare(
+             startup.manager,
+             startup.shell,
+             startup.defaults,
+-            startup.executor_discovery.as_deref(),
+             optional_secondaries,
+             &mut result,
+         )
+@@ -108,12 +106,25 @@ pub(crate) async fn prepare(
+     Ok(result)
+ }
+
++/// Prewarm the session cache only after admission. Slow inventory discovery
++/// must not exclude a remote that met the startup deadline.
++pub(crate) async fn prewarm(
++    discovery: &ExecutorDiscoveryPrewarm,
++    inherited: &TurnEnvironmentSnapshot,
++) {
++    let remotes = inherited
++        .turn_environments()
++        .filter(|remote| remote.environment().is_remote())
++        .collect::<Vec<_>>();
++    discovery.ensure_capacity(remotes.len());
++    futures::future::join_all(remotes.into_iter().map(|remote| discovery.prewarm(remote))).await;
++}
++
+ async fn admit(
+     config: &Config,
+     manager: Arc<EnvironmentManager>,
+     shell: Shell,
+     defaults: ThreadEnvironmentDefaults,
+-    executor_discovery: Option<&ExecutorDiscovery>,
+     optional_secondaries: bool,
+     result: &mut AdmittedEnvironments,
+ ) -> anyhow::Result<Vec<TurnEnvironment>> {
+@@ -135,17 +146,17 @@ async fn admit(
          return Ok(Vec::new());
      }
      let deadline = Instant::now() + STARTUP_BUDGET;
@@ -72,6 +124,24 @@ index 30234f45f667baed6836d7fa2dfc22da219e73d0..242a69110d904d4b4b26908c0b405bfa
      let snapshot = discovery.configured_snapshot_now();
      let mut pending = futures::stream::iter(remote)
          .map(|selection| {
+@@ -198,17 +209,6 @@ async fn admit(
+             }
+         }
+     }
+-    // Inventory prewarming has its own timeout. A slow inventory must not exclude
+-    // a remote that met the deadline for readiness and project instructions.
+-    if let Some(discovery) = executor_discovery {
+-        discovery.ensure_capacity(admitted_remotes.len());
+-        futures::future::join_all(
+-            admitted_remotes
+-                .iter()
+-                .map(|remote| discovery.prewarm(remote)),
+-        )
+-        .await;
+-    }
+     Ok(admitted_remotes)
+ }
+
 diff --git a/codex-rs/core/src/saffron/executor_startup_tests.rs b/codex-rs/core/src/saffron/executor_startup_tests.rs
 index fefa0ff1bb1feb646f51daecf4cccb74171a062e..6d1b7ef27912554d4a8d466fef79c14317c2e811 100644
 --- a/codex-rs/core/src/saffron/executor_startup_tests.rs

@@ -873,7 +873,7 @@ index 54533ab0e4b7dc9c8ecb5fedb3011f847df2ad0c..45e3300225f69d5cc61d39ba4ff67806
  async fn model_context_revision_invalidates_after_append_or_removal() {
      let home = TempDir::new().expect("temp dir");
 diff --git a/codex-rs/thread-store/src/local/paginated_fork.rs b/codex-rs/thread-store/src/local/paginated_fork.rs
-index 277ca00edbfa758ade9117833466a81bca647c4f..d93359dee957c15e64e04d9aaf3969179f7d89af 100644
+index 7bc91b0a487ed8c96377f201de52923d152e3b43..9bc5c2ee65c295be9e4056c8c91c13e2ada30520 100644
 --- a/codex-rs/thread-store/src/local/paginated_fork.rs
 +++ b/codex-rs/thread-store/src/local/paginated_fork.rs
 @@ -27,25 +27,40 @@ pub(super) async fn prepare(
@@ -921,8 +921,8 @@ index 277ca00edbfa758ade9117833466a81bca647c4f..d93359dee957c15e64e04d9aaf396917
 +        .await?;
      let (history_base, model_context, preview_before_compaction) = lineage
          .read_with_fallback(store, |lineage| {
-             read_fork_history(store, thread_id, boundary, lineage)
-@@ -61,6 +76,79 @@ pub(super) async fn prepare(
+             store.with_history_recovery(move || {
+@@ -63,6 +78,79 @@ pub(super) async fn prepare(
      Ok(fork)
  }
 

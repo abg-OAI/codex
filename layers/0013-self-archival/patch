@@ -328,10 +328,10 @@ index 9c2db421ef9a4e4c62a008268366df9d4957d2cb..bb94615eeb939dff81a3f88bd3d77850
  
                  let SamplingRequestResult {
 diff --git a/codex-rs/core/src/session/turn_input.rs b/codex-rs/core/src/session/turn_input.rs
-index f81eaced7a98e21c911ea38bcaa2d31f3257f087..a35c2aca043957bfb2141458cd02880303e23de2 100644
+index e4c0670814ac11102c7747201a7e3cb838c47f03..132c7a9ec2f9571e0b05176e0b5afe1e270e7780 100644
 --- a/codex-rs/core/src/session/turn_input.rs
 +++ b/codex-rs/core/src/session/turn_input.rs
-@@ -876,6 +876,8 @@ impl Session {
+@@ -952,6 +952,8 @@ impl Session {
      ) {
          let mut state = self.state.lock().await;
          state.last_started_turn_id = Some(turn_id.to_owned());
@@ -340,8 +340,8 @@ index f81eaced7a98e21c911ea38bcaa2d31f3257f087..a35c2aca043957bfb2141458cd028803
          if let Some(attribution) = attribution {
              state.pending_recorded_mail_sequence = 0;
              state.turn_attribution = Some(attribution);
-@@ -1151,6 +1153,7 @@ impl Session {
-                 additional_context: offer.additional_context,
+@@ -1261,6 +1263,7 @@ impl Session {
+                 is_initial_submission: false,
              }],
          );
 +        crate::saffron::archive_self::cancel(self);
