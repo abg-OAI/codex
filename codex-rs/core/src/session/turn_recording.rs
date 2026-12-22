@@ -186,6 +186,7 @@ pub(crate) async fn run_hooks_and_record_input_entries(
     let mut input_error = None;
     for input_item in recordable_inputs(
         sess,
+        turn_context,
         model_info,
         initial_input,
         pending_input,
@@ -377,6 +378,7 @@ pub(super) type PendingToolContext = tokio::sync::Mutex<Vec<SubmittedAdditionalC
 /// Yields usable input with its context in order, then reports unsupported audio after valid siblings can be recorded.
 fn recordable_inputs<'a>(
     sess: &Session,
+    turn_context: &TurnContext,
     model_info: &ModelInfo,
     initial_input: &'a [TurnInput],
     pending_input: &'a [InputQueueEntry],
@@ -388,10 +390,20 @@ fn recordable_inputs<'a>(
         bool,
     )>,
 > {
+    let submission_index = turn_context
+        .extension_data
+        .get::<crate::tasks::InitialMailboxPrefix>()
+        .map_or(0, |prefix| prefix.0);
     let input = initial_input
         .iter()
         .enumerate()
-        .map(move |(index, item)| (item, initial_context.filter(|_| index == 0), false))
+        .map(move |(index, item)| {
+            (
+                item,
+                initial_context.filter(|_| index == submission_index),
+                false,
+            )
+        })
         .chain(pending_input.iter().map(|entry| {
             let (item, context) = entry.input_and_context();
             (item, context, !entry.is_initial_submission)
