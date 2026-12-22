@@ -61,7 +61,7 @@ pub struct ThreadsPage {
 }
 
 /// Summary information for a thread rollout file.
-#[derive(Debug, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ThreadItem {
     /// Originator recorded at creation, if available.
     pub originator: Option<String>,
@@ -1211,6 +1211,14 @@ pub async fn read_session_meta_line(path: &Path) -> io::Result<SessionMetaLine> 
 pub async fn read_session_meta_from_lines(
     path: &Path,
     mut lines: compression::RolloutLineReader,
+) -> io::Result<SessionMetaLine> {
+    read_session_meta_from_reader(path, &mut lines).await
+}
+
+/// Reads the header and leaves the rollout reader positioned after it.
+pub async fn read_session_meta_from_reader(
+    path: &Path,
+    lines: &mut compression::RolloutLineReader,
 ) -> io::Result<SessionMetaLine> {
     while let Some(line) = lines.next_line().await? {
         if let Some(header) = session_meta_from_head_line(path, &line)? {
