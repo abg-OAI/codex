@@ -211,8 +211,10 @@ jobs:
         include:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-musl
+            cargo_jobs: 2
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-musl
+            cargo_jobs: 1
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -320,7 +322,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --jobs 2 --target ${{ matrix.target }} --release --timings \
+          cargo build --jobs ${{ matrix.cargo_jobs }} --target ${{ matrix.target }} --release --timings \
             --bin codex --bin codex-code-mode-host
 
       - name: Report Linux build disk usage

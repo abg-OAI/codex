@@ -10,16 +10,3 @@ index 903b0d3aecf7a801769c75469881088b3ed5b6a2..b71a84384a5e022545872ffb15fdf994
              )
              .await;
      }
-diff --git a/codex-rs/core/src/saffron/archive_self/tests.rs b/codex-rs/core/src/saffron/archive_self/tests.rs
-index b74ba634d15a599b62e5dd4b59cbae00007fa459..a8a9f472932caf7e8e3c0f54088488c6f2f05f2e 100644
---- a/codex-rs/core/src/saffron/archive_self/tests.rs
-+++ b/codex-rs/core/src/saffron/archive_self/tests.rs
-@@ -209,7 +209,7 @@ async fn accepted_steer_while_completion_waits_reopens_sampling() {
-     invoke(session.clone(), turn.clone(), "{}").await.unwrap();
-     let ready = Arc::new(Notify::new());
-     ready.notify_one();
--    let result = Arc::new(CompletingTask { finish: ready })
-+    let result = CompletingTask { finish: ready }
-         .run(
-             session.clone(),
-             turn.clone(),

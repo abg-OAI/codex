@@ -167,10 +167,10 @@ index 9944de93f557672b7244dcb913fe77b7bbf80a43..3e1e45bff63ac1d5d8251798778a1c87
                  Some(format_guardian_interruption_message(
                      parent_agent_path.clone(),
 diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
-index 2aaa99d99c33ee52bb5ffcbb4a75bd5dd9c0189e..d049d6d4d42bfd1090fbb5869cb2cb382170688a 100644
+index b0da914780c7c82c217011f09ea462d1d6c7f2aa..0ef7b741d91afc028ce134cce73fab1d1dfec2b9 100644
 --- a/codex-rs/core/src/agent/control_tests.rs
 +++ b/codex-rs/core/src/agent/control_tests.rs
-@@ -4880,8 +4880,10 @@ fn terminal_result_writes_require_confirmation_after_the_parent_claims_mail() {
+@@ -5139,8 +5139,10 @@ fn terminal_result_writes_require_confirmation_after_the_parent_claims_mail() {
      assert_eq!(count.load(std::sync::atomic::Ordering::Acquire), 1);
  }
 
@@ -182,8 +182,8 @@ index 2aaa99d99c33ee52bb5ffcbb4a75bd5dd9c0189e..d049d6d4d42bfd1090fbb5869cb2cb38
      let harness = AgentControlHarness::new().await;
      let mut config = harness.config.clone();
      let _ = config.features.enable(Feature::MultiAgentV2);
-@@ -4918,7 +4920,10 @@ async fn multi_agent_v2_completion_starts_idle_parent_turn() {
-         .abort_all_tasks(TurnAbortReason::Interrupted)
+@@ -5177,7 +5179,10 @@ async fn multi_agent_v2_completion_starts_idle_parent_turn() {
+         .abort_turn(TurnAbortReason::Interrupted)
          .await;
 
 -    let worker_turn = worker_thread.session.new_default_turn().await;
@@ -194,7 +194,7 @@ index 2aaa99d99c33ee52bb5ffcbb4a75bd5dd9c0189e..d049d6d4d42bfd1090fbb5869cb2cb38
      worker_thread
          .session
          .send_event(
-@@ -4950,26 +4955,29 @@ async fn multi_agent_v2_completion_starts_idle_parent_turn() {
+@@ -5209,26 +5214,29 @@ async fn multi_agent_v2_completion_starts_idle_parent_turn() {
      .await
      .expect("terminal child mail should start an idle parent turn");
 
@@ -241,8 +241,8 @@ index 2aaa99d99c33ee52bb5ffcbb4a75bd5dd9c0189e..d049d6d4d42bfd1090fbb5869cb2cb38
      let harness = AgentControlHarness::new().await;
      let mut config = harness.config.clone();
      let _ = config.features.enable(Feature::MultiAgentV2);
-@@ -5006,7 +5014,10 @@ async fn multi_agent_v2_completion_can_defer_idle_parent_turn() {
-         .abort_all_tasks(TurnAbortReason::Interrupted)
+@@ -5265,7 +5273,10 @@ async fn multi_agent_v2_completion_can_defer_idle_parent_turn() {
+         .abort_turn(TurnAbortReason::Interrupted)
          .await;
 
 -    let worker_turn = worker_thread.session.new_default_turn().await;
@@ -253,7 +253,7 @@ index 2aaa99d99c33ee52bb5ffcbb4a75bd5dd9c0189e..d049d6d4d42bfd1090fbb5869cb2cb38
      crate::saffron::subagent_completion::set_delivery(
          &worker_turn.extension_data,
          crate::saffron::subagent_completion::CompletionDelivery::DeferToParent,
-@@ -5028,33 +5039,24 @@ async fn multi_agent_v2_completion_can_defer_idle_parent_turn() {
+@@ -5287,33 +5298,24 @@ async fn multi_agent_v2_completion_can_defer_idle_parent_turn() {
          )
          .await;
 

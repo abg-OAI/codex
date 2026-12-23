@@ -191,40 +191,27 @@ async fn revoked_archival_can_resume_after_sampling_drains() {
 #[tokio::test]
 async fn accepted_steer_while_completion_waits_reopens_sampling() {
     use crate::session::TurnInput;
-    use crate::tasks::SessionTask;
-    use crate::tasks::completion_test_support::CompletingTask;
+    use crate::state::TurnKind;
     use codex_user_input::ResolvedUserInput;
     use tokio::sync::Notify;
 
     let (session, turn, _receiver) = fixture().await;
     session
-        .spawn_task(
-            turn.clone(),
-            Vec::new(),
-            CompletingTask {
-                finish: Arc::new(Notify::new()),
-            },
-        )
+        .spawn_held_turn(turn.clone(), TurnKind::Regular, Arc::new(Notify::new()))
         .await;
     invoke(session.clone(), turn.clone(), "{}").await.unwrap();
-    let ready = Arc::new(Notify::new());
-    ready.notify_one();
-    let result = Arc::new(CompletingTask { finish: ready })
-        .run(
-            session.clone(),
-            turn.clone(),
-            Vec::new(),
-            CancellationToken::new(),
-        )
-        .await;
     let mut active = session.active_turn.lock().await;
-    let completion = session.on_task_finished(turn.clone(), result);
+    let completion = session.try_finish_turn(
+        Arc::clone(&turn),
+        Ok(Some("done".to_string())),
+        /*can_continue*/ true,
+    );
     tokio::pin!(completion);
     assert!(futures::poll!(completion.as_mut()).is_pending());
 
     // A successful steer commits its input and revokes archival under this lock.
-    let task = active.as_mut().unwrap().task_for_mut(&turn).unwrap();
-    task.pending_input.extend([TurnInput::UserInput {
+    let running = active.as_mut().unwrap().running_for_mut(&turn).unwrap();
+    running.pending_input.extend([TurnInput::UserInput {
         content: vec![ResolvedUserInput::Text {
             text: "Keep working instead.".into(),
             text_elements: Vec::new(),
@@ -236,7 +223,7 @@ async fn accepted_steer_while_completion_waits_reopens_sampling() {
     drop(active);
 
     assert!(
-        completion.await.is_some(),
+        completion.await.is_continue(),
         "accepted input must return to sampling"
     );
     assert!(!pending(&session));

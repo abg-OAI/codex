@@ -1,5 +1,5 @@
 diff --git a/codex-rs/core/src/saffron/executor_startup_tests.rs b/codex-rs/core/src/saffron/executor_startup_tests.rs
-index 38399b10e1b74378ab532d983bf6b7565fccfa4a..8f7e90c3ef4c0ead76ad38ca4a239c5a8b0feea5 100644
+index 38399b10e1b74378ab532d983bf6b7565fccfa4a..1b538b718f33a08c4547c7c3a816b765599d7168 100644
 --- a/codex-rs/core/src/saffron/executor_startup_tests.rs
 +++ b/codex-rs/core/src/saffron/executor_startup_tests.rs
 @@ -3,10 +3,16 @@
@@ -9,7 +9,7 @@ index 38399b10e1b74378ab532d983bf6b7565fccfa4a..8f7e90c3ef4c0ead76ad38ca4a239c5a
 +use crate::session::SessionSettingsUpdate;
 +use crate::session::step_context::StepContext;
 +use crate::session::tests::make_session_and_context_with_rx;
-+use crate::tasks::completion_test_support::CompletingTask;
++use crate::state::TurnKind;
  use codex_exec_server::LOCAL_ENVIRONMENT_ID;
  use codex_protocol::config_types::WindowsSandboxLevel;
  use codex_protocol::models::PermissionProfile;
@@ -27,7 +27,7 @@ index 38399b10e1b74378ab532d983bf6b7565fccfa4a..8f7e90c3ef4c0ead76ad38ca4a239c5a
  use tokio::sync::oneshot;
  use tokio_tungstenite::accept_async;
  use tokio_tungstenite::tungstenite::Message;
-@@ -289,6 +296,71 @@ async fn turn_workspace_readmission_keeps_the_thread_workspace_and_other_exclusi
+@@ -289,6 +296,69 @@ async fn turn_workspace_readmission_keeps_the_thread_workspace_and_other_exclusi
      assert_eq!(proposed, vec![defaults[0].clone(), excluded]);
  }
 
@@ -60,19 +60,17 @@ index 38399b10e1b74378ab532d983bf6b7565fccfa4a..8f7e90c3ef4c0ead76ad38ca4a239c5a
 +            .new_turn_with_default_settings(turn.sub_id.clone(), Default::default())
 +            .await;
 +        session
-+            .spawn_task(
++            .spawn_held_turn(
 +                Arc::clone(&active),
-+                Vec::new(),
-+                CompletingTask {
-+                    finish: Arc::new(Notify::new()),
-+                },
++                TurnKind::Regular,
++                Arc::new(Notify::new()),
 +            )
 +            .await;
 +        active
 +    };
 +    let first = StepContext::for_test(start().await);
 +    let (stale, _) = bindings.prepare_readmission(laptop.clone()).await.unwrap();
-+    session.abort_all_tasks(TurnAbortReason::Interrupted).await;
++    session.abort_turn(TurnAbortReason::Interrupted).await;
 +
 +    let current = start().await;
 +    assert!(
@@ -93,13 +91,13 @@ index 38399b10e1b74378ab532d983bf6b7565fccfa4a..8f7e90c3ef4c0ead76ad38ca4a239c5a
 +        .await
 +        .unwrap();
 +    assert_eq!(admitted.selection.environment_id, "laptop");
-+    session.abort_all_tasks(TurnAbortReason::Interrupted).await;
++    session.abort_turn(TurnAbortReason::Interrupted).await;
 +}
 +
  #[tokio::test]
  async fn inventory_timeout_keeps_an_admitted_executor_available() {
      let home = TempDir::new().unwrap();
-@@ -300,21 +372,25 @@ async fn inventory_timeout_keeps_an_admitted_executor_available() {
+@@ -300,21 +370,25 @@ async fn inventory_timeout_keeps_an_admitted_executor_available() {
      manager
          .upsert_environment("remote".into(), url, None)
          .unwrap();
@@ -130,7 +128,7 @@ index 38399b10e1b74378ab532d983bf6b7565fccfa4a..8f7e90c3ef4c0ead76ad38ca4a239c5a
      assert_eq!(
          admitted
              .inherited
-@@ -396,6 +472,5 @@ fn startup(
+@@ -396,6 +470,5 @@ fn startup(
          selections,
          inherited: TurnEnvironmentSnapshot::default(),
          project_instructions_pinned: false,

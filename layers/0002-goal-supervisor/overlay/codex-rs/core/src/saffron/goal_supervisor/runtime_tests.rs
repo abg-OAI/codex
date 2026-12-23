@@ -175,12 +175,17 @@ async fn active_goal_classifies_automatic_root_work_as_goal_continuation() {
         .lock()
         .await
         .as_ref()
-        .and_then(|active| active.task())
-        .and_then(|task| task.turn_context.turn_metadata_state.current_turn_trigger());
+        .and_then(|active| active.running())
+        .and_then(|running| {
+            running
+                .turn_context
+                .turn_metadata_state
+                .current_turn_trigger()
+        });
 
     assert_eq!(turn_trigger.as_deref(), Some("goal"));
     parent
-        .abort_all_tasks(codex_protocol::protocol::TurnAbortReason::Replaced)
+        .abort_turn(codex_protocol::protocol::TurnAbortReason::Replaced)
         .await;
 }
 
@@ -220,7 +225,7 @@ async fn passive_mail_waking_a_sleeping_root_retires_the_supervisor_owner() {
     assert!(!runtime.owns_continuation(continuation));
     assert!(runtime.state.lock().await.active.is_none());
     parent
-        .abort_all_tasks(codex_protocol::protocol::TurnAbortReason::Replaced)
+        .abort_turn(codex_protocol::protocol::TurnAbortReason::Replaced)
         .await;
 }
 

@@ -243,17 +243,16 @@ index 4e20b01e6bf07b93f69f5ea8c8cc486781dc7645..cc1accf85e435669cd3c9a7da027abef
      }
 
 diff --git a/codex-rs/core/src/session/turn.rs b/codex-rs/core/src/session/turn.rs
-index 9c2db421ef9a4e4c62a008268366df9d4957d2cb..bb94615eeb939dff81a3f88bd3d7785090952b82 100644
+index abd1c0fb2ab079e3340823b95b2b77af27888829..6d98fa18ff30d624085437649b556d4c5cb6801e 100644
 --- a/codex-rs/core/src/session/turn.rs
 +++ b/codex-rs/core/src/session/turn.rs
-@@ -715,19 +715,29 @@ pub(crate) async fn run_turn(
+@@ -831,18 +831,28 @@ pub(crate) async fn run_turn(
                  .instrument(trace_span!("run_turn.prepare_sampling_request_input"))
                  .await;
  
 -            let Some((mut output, notifications)) = run_sampling_request(
 -                Arc::clone(&sess),
 -                Arc::clone(&step_context),
--                Arc::clone(&turn_context.extension_data),
 -                Arc::clone(&turn_diff_tracker),
 -                &mut client_session,
 -                sampling_request_input,
@@ -267,7 +266,6 @@ index 9c2db421ef9a4e4c62a008268366df9d4957d2cb..bb94615eeb939dff81a3f88bd3d77850
 +                run_sampling_request(
 +                    Arc::clone(&sess),
 +                    Arc::clone(&step_context),
-+                    Arc::clone(&turn_context.extension_data),
 +                    Arc::clone(&turn_diff_tracker),
 +                    &mut client_session,
 +                    sampling_request_input,
@@ -288,7 +286,7 @@ index 9c2db421ef9a4e4c62a008268366df9d4957d2cb..bb94615eeb939dff81a3f88bd3d77850
              };
              let has_final_answer =
                  !output.mailbox_preempted && output.last_agent_message.final_answer.is_some();
-@@ -740,12 +750,35 @@ pub(crate) async fn run_turn(
+@@ -855,13 +865,36 @@ pub(crate) async fn run_turn(
                  }
                  turn_context.turn_metadata_state.sampling.accept(result);
              }
@@ -300,6 +298,7 @@ index 9c2db421ef9a4e4c62a008268366df9d4957d2cb..bb94615eeb939dff81a3f88bd3d77850
 +            ))))
          }
          .await;
+         drop(input_watch);
          match sampling_request_result {
 -            Ok(None) => return Ok(None),
 -            Ok(Some((sampling_request_output, notify_messages, next))) => {
@@ -328,10 +327,10 @@ index 9c2db421ef9a4e4c62a008268366df9d4957d2cb..bb94615eeb939dff81a3f88bd3d77850
  
                  let SamplingRequestResult {
 diff --git a/codex-rs/core/src/session/turn_input.rs b/codex-rs/core/src/session/turn_input.rs
-index e4c0670814ac11102c7747201a7e3cb838c47f03..132c7a9ec2f9571e0b05176e0b5afe1e270e7780 100644
+index a431af79d8872829dbc95c0e139ac55ebeb8ce3c..be56517c36241788365ee19cfac1be971d76d5e7 100644
 --- a/codex-rs/core/src/session/turn_input.rs
 +++ b/codex-rs/core/src/session/turn_input.rs
-@@ -952,6 +952,8 @@ impl Session {
+@@ -959,6 +959,8 @@ impl Session {
      ) {
          let mut state = self.state.lock().await;
          state.last_started_turn_id = Some(turn_id.to_owned());
@@ -340,12 +339,12 @@ index e4c0670814ac11102c7747201a7e3cb838c47f03..132c7a9ec2f9571e0b05176e0b5afe1e
          if let Some(attribution) = attribution {
              state.pending_recorded_mail_sequence = 0;
              state.turn_attribution = Some(attribution);
-@@ -1261,6 +1263,7 @@ impl Session {
+@@ -1269,6 +1271,7 @@ impl Session {
                  is_initial_submission: false,
              }],
          );
 +        crate::saffron::archive_self::cancel(self);
-         if let Some(link) = active_task.span_link.clone() {
+         if let Some(link) = running.span_link.clone() {
              link.add_to(dispatch_span);
          }
 diff --git a/codex-rs/core/src/state/session.rs b/codex-rs/core/src/state/session.rs
@@ -370,23 +369,23 @@ index 62ed444935cc4f53fe51e9a18dbbfa68f520bba3..7856f1ca259aeaa32c426a61b54e6b92
              restored_turn_routing: None,
              auto_compact_window: AutoCompactWindow::new_with_ids(auto_compact_window_ids),
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index 50a2061ce8c1062ec183c9d57aa5c9f2c94fc631..796e3aa87083ce625f556351097397c678d34c11 100644
+index 5c6c6f1c5302d4f3f9ac8d8ba0cee85d07ce5b34..13c28e8a9ab9459f59d81eaad1da2145bd41b5dd 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
-@@ -758,7 +758,11 @@ impl Session {
+@@ -756,7 +756,11 @@ impl Session {
                  .sampling_interrupt
                  .as_ref()
                  .is_some_and(SamplingInterrupt::is_requested);
--            if can_continue && !sampling_interrupted && task.pending_input.has_follow_up() {
+-            if can_continue && !sampling_interrupted && running.pending_input.has_follow_up() {
 +            if can_continue
 +                && !sampling_interrupted
-+                && task.pending_input.has_follow_up()
++                && running.pending_input.has_follow_up()
 +                && !crate::saffron::archive_self::terminal::pending(self, &turn_context)
 +            {
-                 return regular_output.map(|output| output.mcp_startup_requirements);
+                 return ControlFlow::Continue(());
              }
-             unadmitted_review =
-@@ -1048,16 +1052,25 @@ impl Session {
+             unadmitted_review = matches!(running.admission, TurnAdmission::Pending)
+@@ -1052,16 +1056,25 @@ impl Session {
          }
          drop(outcome_handoff);
          drop(ancestor_retention);
@@ -414,19 +413,19 @@ index 50a2061ce8c1062ec183c9d57aa5c9f2c94fc631..796e3aa87083ce625f556351097397c6
 +        if (cleared_active_turn || recheck_deferred_mail) && !archival_handoff {
              self.maybe_start_turn_for_pending_work().await;
          }
-         None
+         ControlFlow::Break(())
 diff --git a/codex-rs/core/src/tasks/worker.rs b/codex-rs/core/src/tasks/worker.rs
-index 09ce449c42995c29d3e4ae7b059a64e1b2cdef3e..eec4d4a5a6300a63a90b53f7df69062a0d722f34 100644
+index 51602558e01aeba686278ff04ea87cba2d86e618..a0d72c76bcb0027169444eaee0b0f1efdfb3a488 100644
 --- a/codex-rs/core/src/tasks/worker.rs
 +++ b/codex-rs/core/src/tasks/worker.rs
-@@ -83,6 +83,7 @@ impl Session {
-                     if !task_cancellation_token.is_cancelled()
-                         && self.may_continue_sampling(&ctx).await
-                         && !SamplingInterrupt::is_requested_for(self, &ctx).await
-+                        && !crate::saffron::archive_self::terminal::pending(self, &ctx)
-                         && matches!(self.has_input_for_sampling(&ctx).await, Ok(true)) =>
-                 {
-                     output.mcp_startup_requirements
+@@ -106,6 +106,7 @@ impl Session {
+             && !cancellation.is_cancelled()
+             && self.may_continue_sampling(ctx).await
+             && !SamplingInterrupt::is_requested_for(self, ctx).await
++            && !crate::saffron::archive_self::terminal::pending(self, ctx)
+             && matches!(self.has_input_for_sampling(ctx).await, Ok(true))
+         {
+             return ControlFlow::Continue(());
 diff --git a/codex-rs/core/src/tools/parallel.rs b/codex-rs/core/src/tools/parallel.rs
 index 3d1a6018196ee20d0fa008dbdab82a2aa78e6591..72bc7e93b22f1c917d3295700fcc5d74642315d3 100644
 --- a/codex-rs/core/src/tools/parallel.rs

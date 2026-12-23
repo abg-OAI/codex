@@ -1,22 +1,9 @@
-diff --git a/codex-rs/core/src/tasks/completion_test_support.rs b/codex-rs/core/src/tasks/completion_test_support.rs
-index 56e5cee84283edb98a7d344a8cd76fdc8365c015..71b1c1004499de28c5e2ebdd711e0be3c3711ae6 100644
---- a/codex-rs/core/src/tasks/completion_test_support.rs
-+++ b/codex-rs/core/src/tasks/completion_test_support.rs
-@@ -28,7 +28,7 @@ impl SessionTask for CompletingTask {
-     }
- 
-     async fn run(
--        self: Arc<Self>,
-+        self,
-         _session: Arc<Session>,
-         _turn_context: Arc<TurnContext>,
-         _input: Vec<TurnInput>,
 diff --git a/codex-rs/core/src/agent/control_tests.rs b/codex-rs/core/src/agent/control_tests.rs
-index fa9457f24805c29426428fa88e1592c2b0246b7d..86a3dab56506850bfe53cdcbfe8848e13a554199 100644
+index 59f3ff791c8daff83f60e006daac780fc6d404dc..5d0a51fc521b8d19abfaae7b20e37c8ff36c837c 100644
 --- a/codex-rs/core/src/agent/control_tests.rs
 +++ b/codex-rs/core/src/agent/control_tests.rs
-@@ -1405,6 +1405,23 @@ async fn check_queued_trigger_retains_nested_ancestors(end: ActiveRecipientEnd)
-             },
+@@ -1400,6 +1400,23 @@ async fn check_queued_trigger_retains_nested_ancestors(end: ActiveRecipientEnd)
+             Arc::clone(&finish),
          )
          .await;
 +    // The task runner publishes TurnStarted asynchronously after installing the task.
@@ -39,7 +26,7 @@ index fa9457f24805c29426428fa88e1592c2b0246b7d..86a3dab56506850bfe53cdcbfe8848e1
      let tester_path = worker_path.join("tester").expect("tester path");
      control
          .send_terminal_inter_agent_communication(
-@@ -1455,12 +1472,6 @@ async fn check_queued_trigger_retains_nested_ancestors(end: ActiveRecipientEnd)
+@@ -1450,12 +1467,6 @@ async fn check_queued_trigger_retains_nested_ancestors(end: ActiveRecipientEnd)
                  .await;
          }
          ActiveRecipientEnd::Shutdown => {
