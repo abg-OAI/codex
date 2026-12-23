@@ -62,7 +62,7 @@ async fn resume_with_saved_server_profile() -> Result<()> {
         .build()
         .await?;
     let thread_id = ThreadId::from_string(
-        &create_fake_rollout(
+        &create_fake_paginated_rollout(
             home.path(),
             "2025-01-05T12-00-00",
             "2025-01-05T12:00:00Z",
@@ -480,7 +480,8 @@ async fn stale_legacy_history_mode_is_revalidated_before_resume() -> Result<()> 
             .await
             .is_err()
     );
-    assert_eq!(app_server.next_request_id, next_request_id + 2);
+    // A failed metadata lookup must stop before sending thread/resume.
+    assert_eq!(app_server.next_request_id, next_request_id + 1);
 
     app_server.shutdown().await?;
     Ok(())
