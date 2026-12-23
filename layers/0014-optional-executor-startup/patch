@@ -1062,7 +1062,7 @@ index f325e2711ea747c7b25cbfe9c305a9d84b5ff4cc..618f604155d8de63d08303f229355cf3
              environment.has_same_workspace(selection)
                  && (!inherited || matches!(environment.config, EnvironmentConfigState::Pending))
 diff --git a/codex-rs/core/src/session/environment_attach.rs b/codex-rs/core/src/session/environment_attach.rs
-index 303cd4de4d1fa1c6e2d96bbe466fb44c4bf8733e..20b4e3093c329e773bcaff8ac9f717548a8f1790 100644
+index a562f89c4808b39ee807bbffffbcaa84ccd01af7..2857b2e1bc1931c05449857a8f9aa1edfeebb6f1 100644
 --- a/codex-rs/core/src/session/environment_attach.rs
 +++ b/codex-rs/core/src/session/environment_attach.rs
 @@ -137,3 +137,71 @@ impl Session {
@@ -1085,10 +1085,10 @@ index 303cd4de4d1fa1c6e2d96bbe466fb44c4bf8733e..20b4e3093c329e773bcaff8ac9f71754
 +        use codex_protocol::protocol::EnvironmentConfigState;
 +        let active = self.active_turn.lock().await;
 +        let mut state = self.state.lock().await;
-+        let task = active
++        let running = active
 +            .as_ref()
-+            .and_then(|active| active.task_for(&step.turn))
-+            .filter(|task| !task.cancellation_token.is_cancelled())
++            .and_then(|active| active.running_for(&step.turn))
++            .filter(|running| !running.cancellation_token.is_cancelled())
 +            .ok_or_else(|| anyhow::anyhow!("the retry's originating turn is no longer active"))?;
 +        let bindings = &self.services.turn_environments;
 +        let configuration = &mut state.session_configuration;
@@ -1123,8 +1123,8 @@ index 303cd4de4d1fa1c6e2d96bbe466fb44c4bf8733e..20b4e3093c329e773bcaff8ac9f71754
 +        )?;
 +        configuration.validate(&inherited)?;
 +        self.validate_active_step_settings(
-+            &task.turn_context,
-+            &task.turn_context.next_step_settings.load(),
++            &running.turn_context,
++            &running.turn_context.next_step_settings(),
 +            configuration,
 +            &current,
 +        )?;

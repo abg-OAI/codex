@@ -133,17 +133,15 @@ mod tests {
             let before = tokio::fs::metadata(&path).await.unwrap().len();
             let finish = Arc::new(tokio::sync::Notify::new());
             session
-                .spawn_task(
+                .spawn_held_turn(
                     turn.clone(),
-                    Vec::new(),
-                    crate::tasks::completion_test_support::CompletingTask {
-                        finish: finish.clone(),
-                    },
+                    crate::state::TurnKind::Regular,
+                    finish.clone(),
                 )
                 .await;
             let interrupted = reason.is_some();
             if let Some(reason) = reason {
-                session.abort_all_tasks(reason).await;
+                session.abort_turn(reason).await;
             } else {
                 finish.notify_one();
             }

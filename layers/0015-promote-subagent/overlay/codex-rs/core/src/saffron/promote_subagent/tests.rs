@@ -77,6 +77,7 @@ impl Fixture {
                 Arc::new(ModelCatalogSettings::disk(config.codex_home.to_path_buf())),
             ),
             CodexAppsToolsCache::default(),
+            Arc::new(codex_core_plugins::CompositePluginProvider::local_and_remote()),
             SessionSource::Exec,
             Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
             codex_extension_api::empty_extension_registry(),

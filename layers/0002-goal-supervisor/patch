@@ -1216,30 +1216,30 @@ index a21c2c95c932e6c15d169167b38e043fa02e8755..41fb97a037c9645fb87d744bb6db0d72
      #[instrument(name = "turn_context.make", level = "trace", skip_all)]
      pub(crate) fn make_turn_context(
 diff --git a/codex-rs/core/src/tasks/mod.rs b/codex-rs/core/src/tasks/mod.rs
-index 38e88d67d25c023ab0679b523e23537429e710e2..46b9594af0a631a3bce65a595cce54d99edcf599 100644
+index 8d8b160d9d68d2abbfb8f21621a8eecce608f134..a29a184da02310632a73ab2b9bce26ed45559708 100644
 --- a/codex-rs/core/src/tasks/mod.rs
 +++ b/codex-rs/core/src/tasks/mod.rs
-@@ -236,6 +236,11 @@ impl Session {
-         input: Vec<TurnInput>,
-         task: T,
-     ) -> TurnInputSubmission {
+@@ -194,6 +194,11 @@ fn bool_tag(value: bool) -> &'static str {
+
+ impl Session {
+     pub(crate) async fn prepare_turn_replacement(self: &Arc<Self>) {
 +        crate::saffron::goal_supervisor::claim_root_continuation(
 +            self,
 +            crate::saffron::goal_supervisor::ContinuationOwner::RootTurn,
 +        )
 +        .await;
-         self.abort_all_tasks(TurnAbortReason::Replaced).await;
+         self.abort_turn(TurnAbortReason::Replaced).await;
          self.clear_connector_selection().await;
-         self.start_task(turn_context, input, task).await
-@@ -411,6 +416,7 @@ impl Session {
+     }
+@@ -409,6 +414,7 @@ impl Session {
              None => (
-                 TaskAdmission::Granted {
+                 TurnAdmission::Granted {
                      _guard: self.services.agent_control.admit_turn(
 +                        self.thread_id,
                          turn_context.multi_agent_version,
                          &turn_context.session_source,
                      ),
-@@ -530,6 +536,11 @@ impl Session {
+@@ -529,6 +535,11 @@ impl Session {
          let _admission = reservation.admission;
          let turn_state = reservation.turn_state;
          let previous_options = reservation.previous_options;
@@ -1251,8 +1251,8 @@ index 38e88d67d25c023ab0679b523e23537429e710e2..46b9594af0a631a3bce65a595cce54d9
  
          let daybreak_admission = DaybreakTurnAdmission::for_helper(self);
          self.services
-@@ -542,7 +553,11 @@ impl Session {
-         // Read the routing options now and leave the mail queued until task registration.
+@@ -541,7 +552,11 @@ impl Session {
+         // Read the routing options now and leave the mail queued until turn registration.
          let wake_options = self.input_queue.pending_wake_options();
          let triggered = wake_options.is_some();
 -        let start_options = wake_options.unwrap_or(previous_options);
