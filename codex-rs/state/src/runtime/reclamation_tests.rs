@@ -132,6 +132,7 @@ async fn interrupted_reclamation_releases_writer_and_resumes_without_data_loss()
             deadline: Some(Instant::now() + Duration::from_secs(30)),
             pages: PASS_PAGES,
         },
+        /*history_cache*/ false,
         &receiver,
     )
     .await?;
@@ -216,5 +217,56 @@ async fn interrupted_reclamation_releases_writer_and_resumes_without_data_loss()
     );
     pool.close().await;
     tokio::fs::remove_dir_all(sqlite.home()).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn incremental_vacuum_reclaims_evicted_history_pages() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let sqlite = SqliteConfig::new_for_testing(dir.path().abs());
+    let pool = crate::open_thread_history_db(&sqlite).await?;
+    let path = sqlite.thread_history_db_path();
+    assert!(
+        sqlite
+            .reclamation_db_paths()
+            .iter()
+            .any(|db| db.path == path)
+    );
+    if sqlite.is_nfs().await? {
+        return Ok(());
+    }
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 6000)
+         INSERT INTO thread_items(thread_id, turn_id, item_id, rollout_ordinal, created_at_ms, item_json)
+         SELECT 'sealed', 'turn', i, i, 1, zeroblob(4096) FROM n",
+    ).execute(&pool).await?;
+    sqlx::query("DELETE FROM thread_items WHERE rollout_ordinal < 5999")
+        .execute(&pool)
+        .await?;
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(&pool)
+        .await?;
+    let initial = tokio::fs::metadata(&path).await?.len();
+    assert!(
+        initial < MIN_FREE_BYTES as u64,
+        "would not qualify for log DB reclamation"
+    );
+    let (_shutdown, receiver) = watch::channel(());
+    let result = reclaim(
+        &sqlite,
+        &path,
+        Budget {
+            deadline: None,
+            pages: BATCH_PAGES,
+        },
+        &receiver,
+    )
+    .await?;
+    assert_eq!(result.pages, BATCH_PAGES);
+    assert!(tokio::fs::metadata(&path).await?.len() < initial);
+    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM thread_items")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(kept, 2);
     Ok(())
 }
