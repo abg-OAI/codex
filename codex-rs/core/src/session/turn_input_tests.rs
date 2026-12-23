@@ -940,6 +940,38 @@ async fn admission_revalidates_constraints_before_committing(kind: TurnStartKind
 }
 
 #[tokio::test]
+async fn queued_mail_preserves_the_user_item_id_on_turn_start() {
+    let (session, _turn, _rx) = make_session_and_context_with_rx().await;
+    let mail = InterAgentCommunication::new(
+        AgentPath::try_from("/root/worker").unwrap(),
+        AgentPath::root(),
+        Vec::new(),
+        "worker finished".to_string(),
+        /*trigger_turn*/ false,
+    );
+    session
+        .input_queue
+        .enqueue_mailbox_communication(mail.into(), Default::default());
+
+    let submission = submit_start_only(
+        &session,
+        SubmittedTurnInput::UserInput {
+            content: vec![ResolvedUserInput::text("Continue".to_string())],
+            client_id: None,
+        },
+    )
+    .await;
+    session.abort_turn(TurnAbortReason::Interrupted).await;
+    assert_matches!(
+        submission,
+        TurnInputSubmission::Started {
+            user_item_uuid: Some(_),
+            ..
+        }
+    );
+}
+
+#[tokio::test]
 async fn start_only_accepts_user_input_in_plan_mode() {
     let (session, _turn_context, _rx) = make_session_and_context_with_rx().await;
     let mut collaboration_mode = session.collaboration_mode().await;
