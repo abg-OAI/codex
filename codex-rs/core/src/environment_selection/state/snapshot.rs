@@ -31,6 +31,8 @@ use super::TurnEnvironmentState;
 use crate::environment_selection::StartingTurnEnvironment;
 use crate::session::turn_context::TurnEnvironment;
 
+mod admission;
+
 /// Existing environment bindings captured for a turn. Internal child threads can
 /// retain these bindings without resolving a different set of environments.
 #[derive(Clone, Debug, Default)]
@@ -337,6 +339,9 @@ impl TurnEnvironmentSnapshot {
                         .config_origin
                         .into_input_selection(environment.selection.clone()),
                 ),
+                Lifecycle::Failed { selection, .. } if selection.config.is_unavailable() => {
+                    Some(selection.clone())
+                }
                 Lifecycle::Failed { .. } => None,
             })
             .map(TurnEnvironmentSelection::into_request)
