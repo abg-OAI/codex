@@ -44,13 +44,18 @@ pub(super) async fn materialize_missing(
 ) -> ThreadStoreResult<()> {
     let id = segment.rollout_id;
     let path = &segment.rollout_path;
+    let state = super::thread_history::projection_state(store, id).await?;
     if let Some(end) = segment.end {
-        // Require the recorded prefix on this copy. Never accept a shorter ancestor.
-        let reads =
-            AncestorReads::new(std::collections::HashMap::from([(path.clone(), (end, id))]));
-        return materialize_to_sqlite_with_reads(store, id, path, &reads).await;
+        // Eviction rewinds the cursor but keeps the turn index. Only item reads
+        // need those payloads. A missing cursor after index recovery needs replay.
+        if state.is_some_and(|state| {
+            state.next_byte_offset == 0 || state.next_byte_offset >= end.end_byte_offset
+        }) {
+            return Ok(());
+        }
+        return segment.project_prefix(store, end).await;
     }
-    if let Some(state) = super::thread_history::projection_state(store, id).await? {
+    if let Some(state) = state {
         // A live writer publishes its own pending edits. Cold reads must catch
         // up even when the previous replay stopped after a committed batch.
         if store.live_recorders.lock().await.contains_key(&id) {

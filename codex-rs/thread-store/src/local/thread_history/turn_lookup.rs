@@ -31,7 +31,9 @@ pub(in crate::local) async fn first_message_preview(
     prefix: &RolloutLineage,
 ) -> ThreadStoreResult<Option<String>> {
     let pool = store.thread_history_db().await?;
+    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
     for segment in prefix.for_history_page().await?.segments() {
+        super::projected_items::ensure(store, segment).await?;
         // Keep the legacy fallback in sync with delivered_prompt_preview so Rust
         // only loads tool outputs that can supply a preview.
         let mut messages = sqlx::query_scalar::<_, String>(
