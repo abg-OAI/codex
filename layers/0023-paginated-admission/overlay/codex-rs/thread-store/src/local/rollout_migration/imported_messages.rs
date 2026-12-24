@@ -30,8 +30,16 @@ impl LocalThreadStore {
         let mut turn = None;
         let mut records = records.into_iter().enumerate().peekable();
         let mut output = Vec::with_capacity(records.len());
-        while let Some((position, record)) = records.next() {
+        // Checkpoints were absent from older imports. They must not shift display IDs.
+        let mut checkpoints = 0;
+        while let Some((index, record)) = records.next() {
+            let position = index - checkpoints;
             let (event, metadata) = match record {
+                RolloutItem::Compacted(_) => {
+                    checkpoints += 1;
+                    output.push(record);
+                    continue;
+                }
                 RolloutItem::EventMsg { event, metadata } => (event, metadata),
                 other => {
                     output.push(other);
@@ -90,6 +98,7 @@ impl LocalThreadStore {
         &self,
         id: ThreadId,
         source: Vec<RolloutItem>,
+        token_count: fn(&[RolloutItem]) -> RolloutItem,
     ) -> ThreadStoreResult<bool> {
         let store = self.clone();
         tokio::spawn(async move {
@@ -106,7 +115,7 @@ impl LocalThreadStore {
             let path = head.path.clone();
             let plan = tokio::task::spawn_blocking(move || {
                 let source = Self::paginate_import_messages(id, source)?;
-                imported_suffix(id, &path, source)
+                imported_suffix(id, &path, source, token_count)
             })
             .await
             .map_err(migration_error)??;
@@ -186,7 +195,8 @@ struct ImportExtension {
 fn imported_suffix(
     id: ThreadId,
     path: &Path,
-    source: Vec<RolloutItem>,
+    mut source: Vec<RolloutItem>,
+    token_count: fn(&[RolloutItem]) -> RolloutItem,
 ) -> ThreadStoreResult<Option<ImportExtension>> {
     let reader = codex_rollout::open_rollout_stream(path).map_err(migration_error)?;
     let mut reader = BufReader::new(reader);
@@ -196,6 +206,8 @@ fn imported_suffix(
         .filter(|(_, r)| transcript_record(r));
     let mut header = None;
     let mut next_model_id = 0;
+    let mut expected_checkpoint = None;
+    let mut last_saved_checkpoint = None;
     let mut found_notice = false;
     let mut ends_at_completion = false;
     let mut buffer = Vec::new();
@@ -220,6 +232,7 @@ fn imported_suffix(
         if ordinal == 0 && !matches!(&line.item, RolloutItem::SessionMeta(_)) {
             return Ok(None);
         }
+        let after_summary = expected_checkpoint.take();
         match line.item {
             RolloutItem::SessionMeta(line)
                 if line.meta.id == id
@@ -243,13 +256,33 @@ fn imported_suffix(
                 ends_at_completion = false;
             }
             RolloutItem::ResponseItem(old) => {
-                let Some((_, RolloutItem::ResponseItem(new))) = expected.next() else {
+                let Some((index, RolloutItem::ResponseItem(new))) = expected.next() else {
                     return Ok(None);
                 };
+                if matches!(source.get(index + 1), Some(RolloutItem::Compacted(_))) {
+                    expected_checkpoint = Some(index + 1);
+                }
                 if old.item != new.item {
-                    return Ok(None);
+                    // Earlier imports stored a summary as plain user text.
+                    if expected_checkpoint.is_none() {
+                        return Ok(None);
+                    }
+                    let mut legacy = new.item.clone();
+                    legacy.clear_content_item_kinds();
+                    if old.item != legacy {
+                        return Ok(None);
+                    }
                 }
                 ends_at_completion = false;
+            }
+            RolloutItem::Compacted(saved) => {
+                let Some(index) = after_summary else {
+                    return Ok(None);
+                };
+                if !matches!(&source[index], RolloutItem::Compacted(new) if new == &saved) {
+                    return Ok(None);
+                }
+                last_saved_checkpoint = Some(index);
             }
             RolloutItem::EventMsg {
                 event: EventMsg::ItemCompleted(old),
@@ -310,9 +343,24 @@ fn imported_suffix(
             )
         })
         .unwrap_or(index);
+    // A prefix imported before checkpoints still has its original active window.
+    // Count that window without inserting a new boundary into the saved history.
+    let window_start = last_saved_checkpoint.map_or(0, |index| index + 1);
+    let omitted = source
+        .extract_if(window_start..start, |item| {
+            matches!(item, RolloutItem::Compacted(_))
+        })
+        .count();
+    if omitted > 0
+        && let Some(index) = source
+            .iter()
+            .rposition(|item| matches!(item.event_msg(), Some(EventMsg::TokenCount(_))))
+    {
+        source[index] = token_count(&source[..index]);
+    }
     let suffix = source
         .into_iter()
-        .skip(start)
+        .skip(start - omitted)
         .filter(|r| !notice(r))
         .collect();
     Ok(Some(ImportExtension {

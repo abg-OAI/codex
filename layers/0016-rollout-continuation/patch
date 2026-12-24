@@ -11,7 +11,7 @@ index b39daaa7573954b886ec50f6df865446d17c994f..f4a0a4874ce86d96d8afa5ced0dfac6b
  mod rollout_migration;
  // This lands before the reader PRs that consume the shared lineage resolver.
 diff --git a/codex-rs/thread-store/src/local/revert_thread.rs b/codex-rs/thread-store/src/local/revert_thread.rs
-index 7f757ab4f3d58f33ddce000ee0c33290b4489c60..e002398d5383ee882550502f9cb24a82beaad76c 100644
+index cf1f87799c87931c13618360888c003377394835..e002398d5383ee882550502f9cb24a82beaad76c 100644
 --- a/codex-rs/thread-store/src/local/revert_thread.rs
 +++ b/codex-rs/thread-store/src/local/revert_thread.rs
 @@ -1,8 +1,5 @@
@@ -32,7 +32,7 @@ index 7f757ab4f3d58f33ddce000ee0c33290b4489c60..e002398d5383ee882550502f9cb24a82
          store,
          source_meta,
          rollout_id,
-@@ -155,58 +152,6 @@ pub(super) async fn revert(
+@@ -155,59 +152,6 @@ pub(super) async fn revert(
      Ok(())
  }
 
@@ -75,6 +75,7 @@ index 7f757ab4f3d58f33ddce000ee0c33290b4489c60..e002398d5383ee882550502f9cb24a82
 -    .with_selected_capability_roots(source_meta.selected_capability_roots)
 -    .with_runtime_workspace_roots(source_meta.runtime_workspace_roots)
 -    .with_multi_agent_version(source_meta.multi_agent_version)
+-    .with_short_environment_ids(source_meta.short_environment_ids)
 -    .with_history_mode(ThreadHistoryMode::Paginated)
 -    .with_history_base(history_base)
 -    .with_forked_from_ordinal_exclusive(forked_from_ordinal_exclusive)

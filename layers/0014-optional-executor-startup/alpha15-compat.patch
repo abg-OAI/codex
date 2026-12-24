@@ -1,0 +1,94 @@
+diff --git a/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs b/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
+index daa64faa27f0f1052aca8b83fdee1802e38df30a..94fdf3992d6d9ec0244b722ef9b9e69eed57cfd8 100644
+--- a/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
++++ b/codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs
+@@ -476,22 +476,25 @@ async fn exec_command_environment(
+         ));
+     };
+     let ToolEnvironmentArgs { environment_id } = parse_arguments(arguments)?;
+-    let snapshot = &invocation.step_context.environments;
+-    let error = match snapshot.resolve_env(environment_id.as_deref()) {
++    let step = &invocation.step_context;
++    let error = match step.resolve_env(environment_id.as_deref()) {
+         Ok(environment) => return Ok(ToolEnvironments::single_executor(environment)),
+         Err(error) => error,
+     };
+-    let selection = environment_id
+-        .as_deref()
+-        .and_then(|id| snapshot.get(id))
++    let Some(name) = environment_id.as_deref() else {
++        return Err(error.into());
++    };
++    let selection = step
++        .selected_environment(name)
+         .map(|state| state.selection())
+         .filter(|selection| selection.config == EnvironmentConfigState::RetryableUnavailable);
+     let Some(selection) = selection.cloned() else {
+         return Err(error.into());
+     };
+-    let admitted = crate::saffron::executor_startup::readmit_for_command(invocation, &selection)
+-        .await
+-        .map_err(|error| FunctionCallError::RespondToModel(format!("{error:#}")))?;
++    let admitted =
++        crate::saffron::executor_startup::readmit_for_command(invocation, name, &selection)
++            .await
++            .map_err(|error| FunctionCallError::RespondToModel(format!("{error:#}")))?;
+     Ok(ToolEnvironments::single_executor(&admitted))
+ }
+
+diff --git a/codex-rs/core/src/tools/handlers/unified_exec_tests.rs b/codex-rs/core/src/tools/handlers/unified_exec_tests.rs
+index 13fe7b3762b1f7226bab9fb15387f67e7a61c967..06e62c98cf14692a2959f2733a46f1683090d2c6 100644
+--- a/codex-rs/core/src/tools/handlers/unified_exec_tests.rs
++++ b/codex-rs/core/src/tools/handlers/unified_exec_tests.rs
+@@ -558,6 +558,51 @@ async fn exec_command_pre_tool_use_cwd_resolves_selected_environment() {
+     }
+ }
+
++#[tokio::test]
++async fn exec_command_resolves_ready_and_retryable_names_in_the_issuing_step() -> anyhow::Result<()>
++{
++    let payload = |name: &str| ToolPayload::Function {
++        arguments: serde_json::json!({"cmd": "pwd", "environment_id": name}).to_string(),
++    };
++    let mut call = invocation_for_payload("exec_command", "step-names", payload("")).await;
++    let step = Arc::make_mut(&mut call.step_context);
++    let mapping = &call.session.services.model_id_mapping;
++    let local = step.environments.resolve_env(/*target*/ None)?.clone();
++    let mut failed = local.selection.clone();
++    failed.environment_id = "offline".to_string();
++    failed.config = codex_protocol::protocol::EnvironmentConfigState::RetryableUnavailable;
++    step.environments.push_failed(failed, "offline");
++    let names = step.environments.environment_ids(mapping).await?;
++    let local_name = names[0].model().to_string();
++    let failed_name = names[1].model().to_string();
++
++    // Both short names also identify other ready executors in the registry.
++    for name in [&local_name, &failed_name] {
++        let mut other = local.clone();
++        other.selection.environment_id.clone_from(name);
++        step.environments.push_ready(other);
++    }
++    let pairs = step.environments.environment_ids(mapping).await?;
++    step.environment_names = codex_environment_id::EnvironmentNames::Assigned(pairs.into());
++    let resolve = ExecCommandHandler::default()
++        .live_environment_resolver()
++        .unwrap();
++    call.payload = payload(&local_name);
++    let selected = resolve(&mut call).await?;
++    assert_eq!(
++        selected.single_id(),
++        Some(local.selection.environment_id.as_str())
++    );
++
++    call.payload = payload(&failed_name);
++    let Err(FunctionCallError::RespondToModel(message)) = resolve(&mut call).await else {
++        panic!("the offline executor should fail readmission");
++    };
++    assert!(message.contains(&failed_name));
++    assert!(message.contains("no longer registered as a remote"));
++    Ok(())
++}
++
+ #[tokio::test]
+ async fn exec_command_pre_tool_use_cwd_rejects_invalid_environment_and_path() {
+     for args in [

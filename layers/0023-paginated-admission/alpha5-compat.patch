@@ -11,7 +11,7 @@ index fc0a38d534b69a724b90c1351cfcd069b49b549a..ab2f22eeb268904d92af13e3f75878d5
          },
          None,
 diff --git a/codex-rs/external-agent-migration/src/sessions/append.rs b/codex-rs/external-agent-migration/src/sessions/append.rs
-index ee0355b265f4541cee801383e7541be5ff31d196..cb535f62dc69d8aecad7c8e3142a5cd233e0e4ee 100644
+index 43b6d04868b17375c01ce2edace13caa417d81a8..9cf73c7086e30462144b1a07c3be3b25507820e4 100644
 --- a/codex-rs/external-agent-migration/src/sessions/append.rs
 +++ b/codex-rs/external-agent-migration/src/sessions/append.rs
 @@ -1,5 +1,3 @@
@@ -20,12 +20,13 @@ index ee0355b265f4541cee801383e7541be5ff31d196..cb535f62dc69d8aecad7c8e3142a5cd2
  use std::path::Path;
  
  use super::export::EXTERNAL_SESSION_IMPORTED_MARKER;
-@@ -8,10 +6,12 @@ use codex_core::ThreadManager;
+@@ -9,11 +7,13 @@ use codex_core::ThreadManager;
  use codex_protocol::ThreadId;
  use codex_protocol::models::ResponseItem;
  use codex_protocol::protocol::EventMsg;
 +use codex_protocol::protocol::ThreadHistoryMode;
  use codex_protocol::protocol::ThreadMemoryMode;
+ use codex_rollout::CompactedItem;
  use codex_rollout::RolloutImageMode;
  use codex_rollout::RolloutItem;
  use codex_thread_store::AppendThreadItemsParams;

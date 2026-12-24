@@ -10,15 +10,15 @@ use std::sync::Arc;
 /// A timeout never retries the command. Its handler has not started at this point.
 pub(crate) async fn readmit_for_command(
     invocation: &mut ToolInvocation,
+    name: &str,
     selection: &TurnEnvironmentSelection,
 ) -> anyhow::Result<TurnEnvironment> {
-    let id = &selection.environment_id;
     tokio::time::timeout(STARTUP_BUDGET, prepare_command(invocation, selection))
         .await
         .map_err(|_| {
-            anyhow::anyhow!("executor `{id}` did not finish admission within ten seconds")
+            anyhow::anyhow!("executor `{name}` did not finish admission within ten seconds")
         })?
-        .map_err(|error| anyhow::anyhow!("executor `{id}` admission: {error:#}"))
+        .map_err(|error| anyhow::anyhow!("executor `{name}` admission: {error:#}"))
 }
 
 async fn prepare_command(
@@ -40,7 +40,10 @@ async fn prepare_command(
     let refreshed = session
         .capture_speculative_step_context(Arc::clone(&step.turn), &invocation.cancellation_token)
         .await?;
-    let current = refreshed.environments.resolve_env(Some(id))?;
+    let current = refreshed
+        .environments
+        .resolve_env(Some(id))
+        .map_err(|error| error.for_model(&step.environment_names))?;
     anyhow::ensure!(
         current.selection == admitted.selection
             && Arc::ptr_eq(&current.attachment, &admitted.attachment),
