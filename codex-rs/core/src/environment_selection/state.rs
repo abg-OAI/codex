@@ -208,8 +208,8 @@ impl TurnEnvironmentState {
         resolved: Option<TurnEnvironmentResult>,
     ) -> Self {
         let required_skills = starting.attachment.environment.required_skills().to_vec();
-        if let EnvironmentConfigState::Failed(error) = &starting.selection.config {
-            let error = error.clone();
+        if let Some(error) = starting.selection.config.failure_reason() {
+            let error = error.to_string();
             return Self {
                 lifecycle: Lifecycle::Failed {
                     required_skills,
