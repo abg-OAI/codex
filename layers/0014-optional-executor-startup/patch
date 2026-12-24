@@ -487,7 +487,7 @@ index 25bc97da3d5042a64adbea992347f3bbdaac61f7..f58570e5114a9a506304797cf4f6d0de
 +    assert!(!refreshed.text().contains("initial instructions"));
 +}
 diff --git a/codex-rs/core/src/environment_selection.rs b/codex-rs/core/src/environment_selection.rs
-index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509f7103859 100644
+index 64cf51def03509fb8c74902d968c6664432cf599..92b5db0fb00bcd31d3c7e9810e51922b061df2cc 100644
 --- a/codex-rs/core/src/environment_selection.rs
 +++ b/codex-rs/core/src/environment_selection.rs
 @@ -45,9 +45,11 @@ use crate::shell_snapshot::ShellSnapshot;
@@ -500,9 +500,9 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
  pub(crate) use attachment::EnvironmentAttachment;
 +pub(crate) use readmission::PreparedExecutor;
  pub(crate) use state::EnvironmentStatus;
+ pub(crate) use state::EnvironmentStatusMode;
  pub(crate) use state::ResolveEnvError;
- pub use state::TurnEnvironmentSnapshot;
-@@ -266,7 +268,9 @@ fn resolve_selection_config(
+@@ -267,7 +269,9 @@ fn resolve_selection_config(
          ),
          config @ (EnvironmentConfigState::Ready(_)
          | EnvironmentConfigState::Pending
@@ -513,7 +513,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
      };
      selection.config = config;
      (selection, origin)
-@@ -378,6 +382,9 @@ pub(crate) struct ThreadEnvironments {
+@@ -379,6 +383,9 @@ pub(crate) struct ThreadEnvironments {
  }
  
  struct ThreadEnvironmentsState {
@@ -523,7 +523,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
      thread_defaults: ThreadEnvironmentDefaults,
      environments: Vec<SelectedTurnEnvironment>,
      connection_events: Option<ConnectionEventStreams>,
-@@ -484,6 +491,33 @@ fn registered_environment(manager: &EnvironmentManager, id: &str) -> Option<Arc<
+@@ -485,6 +492,33 @@ fn registered_environment(manager: &EnvironmentManager, id: &str) -> Option<Arc<
      })
  }
  
@@ -557,7 +557,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
  impl ThreadEnvironments {
      #[allow(clippy::too_many_arguments)]
      pub(crate) fn from_selections(
-@@ -499,6 +533,12 @@ impl ThreadEnvironments {
+@@ -500,6 +534,12 @@ impl ThreadEnvironments {
          if let Some(discovery) = &executor_discovery {
              discovery.ensure_capacity(selections.len());
          }
@@ -570,7 +570,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
          let mut captured = inherited.into_states_by_id();
          let mut delegated_ids = HashSet::new();
          let mut seen = HashSet::with_capacity(selections.len());
-@@ -562,11 +602,13 @@ impl ThreadEnvironments {
+@@ -563,11 +603,13 @@ impl ThreadEnvironments {
              non_blocking_snapshots,
              executor_discovery,
              state: Mutex::new(ThreadEnvironmentsState {
@@ -584,7 +584,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
                  thread_defaults,
                  environments,
                  connection_events: None,
-@@ -574,6 +616,28 @@ impl ThreadEnvironments {
+@@ -575,6 +617,28 @@ impl ThreadEnvironments {
          }
      }
  
@@ -613,7 +613,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
      /// Attach the initial active selection after `SessionConfigured` so clients see only later
      /// connection changes. Startup discovery uses the configured bindings until this point.
      pub(crate) fn activate_configured(&self, tx_event: Sender<Event>) {
-@@ -601,6 +665,7 @@ impl ThreadEnvironments {
+@@ -602,6 +666,7 @@ impl ThreadEnvironments {
                  )
              })
              .collect();
@@ -621,7 +621,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
          state.connection_events = Some(connection_events);
      }
  
-@@ -746,6 +811,7 @@ impl ThreadEnvironments {
+@@ -747,6 +812,7 @@ impl ThreadEnvironments {
          let ThreadEnvironmentsState {
              thread_defaults,
              environments: current,
@@ -629,7 +629,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
              connection_events,
          } = state;
          let connection_events = connection_events.as_ref();
-@@ -778,7 +844,26 @@ impl ThreadEnvironments {
+@@ -779,7 +845,26 @@ impl ThreadEnvironments {
                          (attachment, Arc::new(guard))
                      })
              };
@@ -656,7 +656,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
              if !seen_environment_ids.insert(selected_environment.environment_id.as_str()) {
                  continue;
              }
-@@ -806,6 +891,10 @@ impl ThreadEnvironments {
+@@ -807,6 +892,10 @@ impl ThreadEnvironments {
                  let result = match &selected_environment.config {
                      EnvironmentConfigState::Ready(config) => Ok(config.clone()),
                      EnvironmentConfigState::Failed(error) => Err(error.clone()),
@@ -667,7 +667,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
                      EnvironmentConfigState::FromThread | EnvironmentConfigState::Pending => {
                          return Some(completion);
                      }
-@@ -1040,17 +1129,7 @@ impl ThreadEnvironments {
+@@ -1041,17 +1130,7 @@ impl ThreadEnvironments {
  
      /// Projects canonical selections back to caller input form without losing config ownership.
      pub(crate) fn selections(&self) -> Vec<TurnEnvironmentSelection> {
@@ -686,7 +686,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
      }
  
      /// A turn can temporarily select different executors from the thread defaults.
-@@ -1080,7 +1159,9 @@ impl ThreadEnvironments {
+@@ -1081,7 +1160,9 @@ impl ThreadEnvironments {
              EnvironmentConfigState::Ready(config) => Some(config),
              EnvironmentConfigState::FromThread
              | EnvironmentConfigState::Pending
@@ -697,7 +697,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
          }
      }
  
-@@ -1217,6 +1298,13 @@ impl ThreadEnvironments {
+@@ -1218,6 +1299,13 @@ impl ThreadEnvironments {
              .inspect_selected_capability_roots(&selected_capability_roots);
          status.ready_roots.retain(|root| {
              let CapabilityRootLocation::Environment { environment_id, .. } = &root.location;
@@ -711,7 +711,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
              environments
                  .iter()
                  .find(|environment| &environment.selection.environment_id == environment_id)
-@@ -1244,8 +1332,8 @@ impl ThreadEnvironments {
+@@ -1245,8 +1333,8 @@ impl ThreadEnvironments {
          configuration_ready: Option<PendingConfiguration>,
      ) -> TurnEnvironmentResult {
          let environment_id = &selection.environment_id;
@@ -722,7 +722,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
          }
  
          // Wait for the shared executor connection.
-@@ -1344,16 +1432,16 @@ impl ThreadEnvironments {
+@@ -1345,16 +1433,16 @@ impl ThreadEnvironments {
  
      /// Copies the current selection without waiting for any executor to connect.
      pub(crate) fn snapshot_now(&self) -> TurnEnvironmentSnapshot {
@@ -742,7 +742,7 @@ index 0c38fc99062ac9eb783bb8279e09862c2107fec3..e5e0fb710da2474dea3598801fe9d509
          // Keep the startup results, but not the senders that would keep removed Pending work alive.
          let state = state.lock().unwrap_or_else(PoisonError::into_inner);
          TurnEnvironmentSnapshot::from_starting(state.environments.iter().map(|environment| {
-@@ -1377,6 +1465,7 @@ impl ThreadEnvironments {
+@@ -1378,6 +1466,7 @@ impl ThreadEnvironments {
                  },
              }
          }))

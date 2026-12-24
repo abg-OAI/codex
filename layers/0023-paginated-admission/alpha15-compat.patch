@@ -1,0 +1,72 @@
+diff --git a/codex-rs/app-server/tests/suite/v2/external_agent_import_sync.rs b/codex-rs/app-server/tests/suite/v2/external_agent_import_sync.rs
+index 68c18646e023f22c26075bae2d9f87e3892cb9b9..de6bce9c93bf255296cfe427968198e561b809ef 100644
+--- a/codex-rs/app-server/tests/suite/v2/external_agent_import_sync.rs
++++ b/codex-rs/app-server/tests/suite/v2/external_agent_import_sync.rs
+@@ -436,6 +436,50 @@ async fn imported_compactions_preserve_scrollback_and_resume_from_the_latest_sum
+     Ok(())
+ }
+
++#[tokio::test]
++async fn imported_compactions_extend_a_plain_summary_prefix_without_changing_later_ids()
++-> Result<()> {
++    let mut fixture = ImportFixture::new().await?;
++    let initial = std::fs::read(&fixture.session_path)?;
++    fixture.append(&[("user", "first summary"), ("user", SECOND_USER)])?;
++    let original = fixture.import_one().await?;
++
++    // An older importer emitted a plain user turn for this same summary.
++    std::fs::write(&fixture.session_path, &initial)?;
++    fixture.append_summary("first summary")?;
++    fixture.append(&[("user", SECOND_USER), ("assistant", LATE_ASSISTANT)])?;
++    assert_eq!(fixture.import_one().await?, original);
++    assert_history(
++        &fixture.read(&original).await?,
++        &[
++            ("user", FIRST_USER),
++            ("user", "first summary"),
++            ("user", SECOND_USER),
++            ("assistant", LATE_ASSISTANT),
++        ],
++    );
++    Ok(())
++}
++
++#[tokio::test]
++async fn imported_compactions_reject_a_missing_source_checkpoint() -> Result<()> {
++    let mut fixture = ImportFixture::new().await?;
++    let initial = std::fs::read(&fixture.session_path)?;
++    fixture.append_summary("saved summary")?;
++    let original = fixture.import_one().await?;
++    let ledger = std::fs::read(fixture.ledger_path())?;
++
++    std::fs::write(&fixture.session_path, initial)?;
++    fixture.append(&[("user", "saved summary"), ("user", LATER_USER)])?;
++    fixture
++        .assert_one_deferred(
++            &ledger,
++            &original,
++            &[("user", FIRST_USER), ("user", "saved summary")],
++        )
++        .await
++}
++
+ #[tokio::test]
+ async fn active_target_is_deferred_without_checkpoint() -> Result<()> {
+     let mut fixture = ImportFixture::new().await?;
+diff --git a/codex-rs/external-agent-migration/src/sessions/append.rs b/codex-rs/external-agent-migration/src/sessions/append.rs
+index 9cf73c7086e30462144b1a07c3be3b25507820e4..47c1b7d5c0d304a9b90394e3b34c1364e0a605b6 100644
+--- a/codex-rs/external-agent-migration/src/sessions/append.rs
++++ b/codex-rs/external-agent-migration/src/sessions/append.rs
+@@ -59,7 +59,11 @@ pub async fn append_existing_session(
+         };
+         if thread.history_mode == ThreadHistoryMode::Paginated {
+             if !matches!(
+-                local.extend_paginated_import(thread_id, source_items).await,
++                local
++                    .extend_paginated_import(thread_id, source_items, |items| token_count_item(
++                        items.iter()
++                    ))
++                    .await,
+                 Ok(true)
+             ) {
+                 return false;

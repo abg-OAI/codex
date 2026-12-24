@@ -27,11 +27,11 @@ impl TurnEnvironmentSnapshot {
             .get(id)
             .ok_or_else(|| anyhow::anyhow!("executor is not registered"))?;
         let Lifecycle::Starting(starting) = &state.lifecycle else {
-            return Ok(state.for_execution()?.clone());
+            return Ok(state.for_execution(self.status_mode)?.clone());
         };
         let resolved = starting.resolution.clone().await?;
         let ready = TurnEnvironmentState::from_resolution(starting.clone(), Some(Ok(resolved)));
-        Ok(ready.for_execution()?.clone())
+        Ok(ready.for_execution(self.status_mode)?.clone())
     }
 
     /// Preserve selection order even when remote startup finishes out of order.
@@ -41,7 +41,9 @@ impl TurnEnvironmentSnapshot {
         selections: &[TurnEnvironmentSelection],
         admitted: Vec<TurnEnvironment>,
     ) {
-        let mut captured = std::mem::take(self).into_states_by_id();
+        let previous = std::mem::take(self);
+        self.status_mode = previous.status_mode;
+        let mut captured = previous.into_states_by_id();
         for environment in admitted {
             captured.insert(
                 environment.selection.environment_id.clone(),

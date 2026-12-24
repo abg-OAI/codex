@@ -1,5 +1,5 @@
 diff --git a/codex-rs/app-server/src/external_agent_migration/session_importer.rs b/codex-rs/app-server/src/external_agent_migration/session_importer.rs
-index 7a3202809498a1a3ef7fbd9e4c1bbc7b325018b2..589ae024e9aabd417c8ab3d3ce58d43d59c42deb 100644
+index da74b468cdee855796a7cad56c1a43a25f5514d0..f240ccc559fae7c226ec96e10bd6e57eb77a4890 100644
 --- a/codex-rs/app-server/src/external_agent_migration/session_importer.rs
 +++ b/codex-rs/app-server/src/external_agent_migration/session_importer.rs
 @@ -38,6 +38,7 @@ use codex_rollout::RolloutItem;
@@ -39,16 +39,16 @@ index 7a3202809498a1a3ef7fbd9e4c1bbc7b325018b2..589ae024e9aabd417c8ab3d3ce58d43d
          let create_params = CreateThreadParams {
              attached_thread: false,
              creator_user_id: None,
-@@ -499,7 +513,7 @@ impl ExternalAgentSessionImporter {
-             selected_capability_roots: Vec::new(),
+@@ -500,7 +514,7 @@ impl ExternalAgentSessionImporter {
              runtime_workspace_roots: None,
              multi_agent_version: Some(MultiAgentVersion::V1),
+             short_environment_ids: false,
 -            history_mode: ThreadHistoryMode::Legacy,
 +            history_mode,
              history_base: None,
              last_inherited_turn_id: None,
              inherited_history_visibility: Default::default(),
-@@ -512,7 +526,7 @@ impl ExternalAgentSessionImporter {
+@@ -513,7 +527,7 @@ impl ExternalAgentSessionImporter {
                  rollout_image_mode: RolloutImageMode::Inline,
              },
          };

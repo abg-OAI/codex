@@ -1,0 +1,48 @@
+diff --git a/codex-rs/core/src/session/restart_checkpoint.rs b/codex-rs/core/src/session/restart_checkpoint.rs
+index 5a101e43213f59e0f401baa709a9883a1e846cc2..e519de8c67fba23885bb670bb664a1ac7b94728b 100644
+--- a/codex-rs/core/src/session/restart_checkpoint.rs
++++ b/codex-rs/core/src/session/restart_checkpoint.rs
+@@ -97,6 +97,7 @@ mod tests {
+                 dynamic_tools: Vec::new(),
+                 selected_capability_roots: Vec::new(),
+                 multi_agent_version: None,
++                short_environment_ids: session.services.model_id_mapping.short_environment_ids(),
+                 history_mode: ThreadHistoryMode::Paginated,
+                 subagent_history_start_ordinal: None,
+                 history_base: None,
+@@ -220,6 +221,7 @@ mod tests {
+                 dynamic_tools: Vec::new(),
+                 selected_capability_roots: Vec::new(),
+                 multi_agent_version: None,
++                short_environment_ids: session.services.model_id_mapping.short_environment_ids(),
+                 history_mode: ThreadHistoryMode::Paginated,
+                 subagent_history_start_ordinal: None,
+                 history_base: None,
+diff --git a/codex-rs/thread-store/src/local/live_writer/segments/tests.rs b/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
+index 2e2f910fc593b35ed39b8e0cae894ed26d55c6dc..5c8c73e3ae3e2a0df10aa1039205163d261dda77 100644
+--- a/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
++++ b/codex-rs/thread-store/src/local/live_writer/segments/tests.rs
+@@ -29,6 +29,7 @@ async fn continuation_preserves_native_rollout_compatibility()
+     let store = LocalThreadStore::new(config, Some(state.clone()));
+     let thread_id = ThreadId::new();
+     let mut params = create_params(&store, thread_id);
++    params.short_environment_ids = true;
+     params.base_instructions = BaseInstructions {
+         text: "Preserve these instructions across continuation.".into(),
+         ..Default::default()
+@@ -78,6 +79,7 @@ async fn continuation_preserves_native_rollout_compatibility()
+     let metadata = codex_rollout::read_session_meta_line(&next).await?.meta;
+     assert_eq!(metadata.id, thread_id);
+     assert_eq!(metadata.timestamp, original_meta.timestamp);
++    assert!(metadata.short_environment_ids);
+     assert_eq!(metadata.base_instructions, original_meta.base_instructions);
+     assert_eq!(
+         metadata.history_base.unwrap().end_byte_offset,
+@@ -1276,6 +1278,7 @@ fn create_params(store: &LocalThreadStore, thread_id: ThreadId) -> CreateThreadP
+         dynamic_tools: vec![],
+         selected_capability_roots: vec![],
+         multi_agent_version: None,
++        short_environment_ids: false,
+         history_mode: ThreadHistoryMode::Paginated,
+         history_base: None,
+         last_inherited_turn_id: None,
