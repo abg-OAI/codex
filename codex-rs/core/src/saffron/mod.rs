@@ -8,6 +8,7 @@
 const NAMESPACE_DESCRIPTION: &str = "Saffron tools for coordinating processes, threads, and goals.";
 
 pub(crate) mod await_exec;
+pub(crate) mod child_delegation;
 pub(crate) mod compaction_requests;
 pub(crate) mod fork_thread;
 mod goal_edit;
