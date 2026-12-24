@@ -204,6 +204,7 @@ pub use recorder::append_rollout_item_to_path;
 pub use recorder::collect_session_git_info;
 pub use recorder::rollout_image_home;
 pub use recorder::rollout_image_owner;
+pub use recorder::ensure_checkpoint_complete;
 pub use recorder::thread_item_from_state_metadata;
 pub use reverse_jsonl_scanner::ReverseJsonlScanner;
 pub use reverse_jsonl_scanner::ScanOutcome;

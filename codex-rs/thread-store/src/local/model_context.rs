@@ -57,6 +57,19 @@ pub(super) async fn load_latest_model_context(
                 message: format!("no rollout found for thread id {}", params.thread_id),
             })?;
 
+    if let Err(error) = codex_rollout::ensure_checkpoint_complete(&path) {
+        if error.kind() != io::ErrorKind::WouldBlock {
+            return Err(checkpoint_error(error));
+        }
+        let _guard = store.live_writer_locks.lock(params.thread_id).await;
+        if let Err(error) = codex_rollout::ensure_checkpoint_complete(&path) {
+            if error.kind() != io::ErrorKind::WouldBlock {
+                return Err(checkpoint_error(error));
+            }
+            let writer = store.acquire_writer_lock(params.thread_id)?;
+            super::helpers::recover_checkpoint(&path, &writer).await?;
+        }
+    }
     load_from_rollout_path(store, params.thread_id, &path).await
 }
 
@@ -65,6 +78,7 @@ pub(super) async fn load_from_rollout_path(
     thread_id: ThreadId,
     path: &Path,
 ) -> ThreadStoreResult<StoredModelContext> {
+    codex_rollout::ensure_checkpoint_complete(path).map_err(checkpoint_error)?;
     let before = super::history_revision::read(path).await;
     let session_meta = read_required_session_meta_line(path).await?;
     if session_meta.meta.id != thread_id {
@@ -98,6 +112,16 @@ pub(super) async fn load_from_rollout_path(
     };
 
     let after = super::history_revision::read(path).await;
+    codex_rollout::ensure_checkpoint_complete(path).map_err(checkpoint_error)?;
+    if before != after
+        && items
+            .iter()
+            .any(|item| matches!(item, RolloutItem::Compacted(_)))
+    {
+        return Err(ThreadStoreError::Conflict {
+            message: format!("rollout changed while reading a checkpoint for thread {thread_id}"),
+        });
+    }
     Ok(StoredModelContext {
         revision: before.filter(|revision| Some(revision) == after.as_ref()),
         thread_id,
@@ -163,6 +187,12 @@ pub(super) async fn next_fork_item_ordinal(
 ) -> ThreadStoreResult<u64> {
     let (items, _) = scan_stored_context(lineage.truncate_at(base).await?).await?;
     Ok(codex_rollout::next_model_id_ordinals(&items).0)
+}
+
+fn checkpoint_error(error: io::Error) -> ThreadStoreError {
+    ThreadStoreError::Internal {
+        message: error.to_string(),
+    }
 }
 
 /// Loads startup context from a fork's frozen inherited prefix.
