@@ -231,6 +231,67 @@ async fn startup_retries_current_selections_and_respects_child_grants() {
 }
 
 #[tokio::test]
+async fn native_worker_keeps_offline_bindings_and_excluded_slots() {
+    let home = TempDir::new().unwrap();
+    let config = config(&home).await;
+    let manager = Arc::new(EnvironmentManager::default_for_tests());
+    let (url, _started, _server) = executor(ExecutorBehavior::Ready).await;
+    manager
+        .upsert_environment("remote".into(), url, None)
+        .unwrap();
+    let mut excluded = selection("optional", &config);
+    excluded.config = EnvironmentConfigState::RetryableUnavailable;
+    let mut remote = selection("remote", &config);
+    remote.config = EnvironmentConfigState::Failed("owner denied access".into());
+    let selections = vec![selection("local", &config), excluded, remote];
+    let parent = startup(Arc::clone(&manager), selections);
+    let bindings = ThreadEnvironments::from_selections(
+        parent.manager,
+        parent.shell,
+        parent.defaults,
+        ShellSnapshot::disabled(),
+        &parent.selections,
+        parent.inherited,
+        /*non_blocking_snapshots*/ false,
+        /*executor_discovery*/ None,
+    )
+    .with_unavailable_selections(&parent.selections);
+    let mut inherited = bindings
+        .resolve_snapshot(bindings.configured_snapshot_now())
+        .await;
+
+    let original = manager.remove_environment("remote").unwrap();
+    let (url, _started, _replacement) = executor(ExecutorBehavior::Ready).await;
+    manager
+        .upsert_environment("remote".into(), url, None)
+        .unwrap();
+    let requests = inherited.prepare_native_worker(/*resume_without_eviction*/ false);
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.environment_id.as_str())
+            .collect::<Vec<_>>(),
+        ["local", "optional", "remote"]
+    );
+    let mut child = startup(manager, TurnEnvironmentSelection::select_all(requests, &[]));
+    child.inherited = inherited;
+    let admitted = prepare(&config, &ExtensionDataInit::new(), child)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        admitted.selections[1].config,
+        EnvironmentConfigState::Unavailable
+    );
+    assert!(admitted.inherited.resolve_env(Some("local")).is_ok());
+    assert!(admitted.inherited.resolve_env(Some("remote")).is_err());
+    assert!(admitted.inherited.resolve_env(None).is_err());
+    let executors = admitted.inherited.mcp_executors();
+    assert!(Arc::ptr_eq(&executors["remote"], &original));
+    assert!(!executors.contains_key("optional"));
+}
+
+#[tokio::test]
 async fn turn_workspace_readmission_keeps_the_thread_workspace_and_other_exclusions() {
     let home = TempDir::new().unwrap();
     let config = config(&home).await;

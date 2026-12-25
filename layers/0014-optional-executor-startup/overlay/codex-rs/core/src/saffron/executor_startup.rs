@@ -121,6 +121,15 @@ async fn admit(
         .selections
         .iter()
         .filter(|selection| {
+            // Native workers keep offline bindings on their original handles.
+            // Codex checks the parent's grant on resume and owns reconnection.
+            if result
+                .inherited
+                .get(&selection.environment_id)
+                .is_some_and(|binding| binding.inherited_offline())
+            {
+                return false;
+            }
             !selection.config.is_unavailable()
                 && !(config.features.enabled(Feature::DeferredExecutor)
                     && !optional_secondaries

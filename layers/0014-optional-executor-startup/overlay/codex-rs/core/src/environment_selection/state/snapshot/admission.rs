@@ -81,7 +81,7 @@ fn unavailable_state(selection: &TurnEnvironmentSelection) -> TurnEnvironmentSta
     TurnEnvironmentState {
         lifecycle: Lifecycle::Failed {
             selection: selection.clone(),
-            required_skills: Vec::new(),
+            captured: None,
             error: selection
                 .config
                 .failure_reason()
