@@ -2,7 +2,7 @@ pub(crate) mod apply_patch;
 pub(crate) mod apply_patch_spec;
 mod config;
 mod current_time;
-mod dynamic;
+pub(crate) mod dynamic;
 mod environment_info;
 pub(crate) mod extension_tools;
 pub(crate) mod get_additional_context;
