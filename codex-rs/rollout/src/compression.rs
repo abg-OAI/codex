@@ -1426,10 +1426,13 @@ mod reader {
         };
         let compressed = path::is_compressed_rollout_path(path.as_path());
         metrics.format = if compressed { "zstd" } else { "plain" };
-        if compressed || max_bytes.is_some() {
+        let budget = crate::search::read_budget::SearchReadBudget::current();
+        if compressed || max_bytes.is_some() || budget.is_some() {
             let reader = tokio::task::spawn_blocking(move || {
                 let input = File::open(path.as_path())?;
-                let mut source: Box<dyn Read + Send> = if compressed {
+                let mut source: Box<dyn Read + Send> = if let Some(budget) = budget {
+                    budget.reader(input, compressed)?
+                } else if compressed {
                     Box::new(super::read_diagnostics::DiagnosticDecoder::new(input)?)
                 } else {
                     Box::new(input)
