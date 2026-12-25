@@ -8,6 +8,7 @@ use crate::agent::api::AgentControl;
 use crate::agent::registry::AgentRegistry;
 use crate::config::RolloutBudgetConfig;
 use crate::rollout_budget::RolloutBudget;
+use crate::saffron::subagent_completion::AncestorTurnRetention;
 use crate::session::time_reminder::TurnCost;
 use crate::thread_manager::AgentTreeShutdownFailure;
 use crate::thread_manager::AgentTreeShutdownFailureReason;
@@ -229,6 +230,7 @@ pub(crate) struct LocalAgentRuntime {
     /// Captured at construction so delegates retain their manager's allocation policy.
     pub(super) thread_id_generator: ThreadIdGenerator,
     pub(super) agent_execution_limiter: Arc<AgentExecutionLimiter>,
+    pub(super) ancestor_turn_retention: Arc<AncestorTurnRetention>,
     /// Session-scoped state shared by the root thread and every cloned sub-agent control handle.
     pub(crate) rollout_budget: Arc<RolloutBudget>,
     /// Native V2 workers take a reference to the current root turn's balance at turn start.
@@ -263,6 +265,7 @@ impl LocalAgentRuntime {
             shutdown: CancellationToken::new(),
             shutdown_state: Arc::default(),
             agent_execution_limiter: Arc::default(),
+            ancestor_turn_retention: Arc::default(),
             rollout_budget: Arc::default(),
             turn_cost: Arc::default(),
             root_service_tier: Arc::new(ArcSwapOption::from(None)),

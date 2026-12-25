@@ -192,6 +192,9 @@ fn bool_tag(value: bool) -> &'static str {
     if value { "true" } else { "false" }
 }
 
+/// Number of queued messages delivered before the turn's original submission.
+pub(crate) struct InitialMailboxPrefix(pub(crate) usize);
+
 impl Session {
     pub(crate) async fn prepare_turn_replacement(self: &Arc<Self>) {
         crate::saffron::goal_supervisor::claim_root_continuation(
@@ -384,9 +387,17 @@ impl Session {
         self.bind_realtime_handoffs_to_turn(&input, &turn_context.sub_id)
             .await;
         // Keep mail in its queue until a turn owns it. Suspension can save it if it wins this lock.
-        let pending_items = self.input_queue.drain_mailbox_input_items();
+        let mut initial_mail = if turn_kind == TurnKind::Regular && !input.is_empty() {
+            self.input_queue.drain_queue_only_mailbox_input_items()
+        } else {
+            Vec::new()
+        };
+        let mut mailbox_ancestor_retention_guards = Vec::new();
+        let pending_items = self
+            .input_queue
+            .drain_mailbox_for_turn(&mut mailbox_ancestor_retention_guards);
         // A follow-up can carry injections from a previous turn. Claim their IDs before admission.
-        for input in &pending_items {
+        for input in initial_mail.iter().chain(&pending_items) {
             if let TurnInput::ResponseItem(item) = input
                 && let Some(id) = item.item.id()
             {
@@ -404,6 +415,15 @@ impl Session {
         let user_item_uuid = match input.as_slice() {
             [TurnInput::UserInput { metadata, .. }] => metadata.user_item_uuid,
             _ => None,
+        };
+        let input = if initial_mail.is_empty() {
+            input
+        } else {
+            turn_context
+                .extension_data
+                .insert(InitialMailboxPrefix(initial_mail.len()));
+            initial_mail.extend(input);
+            initial_mail
         };
         let (admission, initial_input) = match host_admission {
             Some(_) => {
@@ -423,6 +443,12 @@ impl Session {
             ),
         };
         self.publish_root_turn_cost(&turn_context);
+        let ancestor_turn_retention_guard = crate::saffron::subagent_completion::retain_ancestors(
+            self,
+            turn_context.multi_agent_version,
+            &turn_context.session_source,
+            self.thread_id,
+        );
         let session = Arc::clone(self);
         let ctx = Arc::clone(&turn_context);
         let worker_cancellation = cancellation_token.child_token();
@@ -486,6 +512,8 @@ impl Session {
                 admission,
                 slot_released: self.track_worker_slot(),
                 outcome_handoff,
+                ancestor_turn_retention_guard,
+                mailbox_ancestor_retention_guards,
                 _diagnostics_guard: ACTIVE_TURNS.track(),
                 _timer: timer,
             }
@@ -620,6 +648,22 @@ impl Session {
         self.abort_claimed(closing, reason).await;
     }
 
+    /// Stop the active turn without starting a successor while shutdown saves pending input.
+    pub(crate) async fn abort_turn_for_shutdown(self: &Arc<Self>) {
+        let reason = TurnAbortReason::Interrupted;
+        let closing = self.claim_abort(self.active_turn.lock().await, &reason);
+        if let Some(closing) = closing {
+            self.finish_abort(
+                closing,
+                reason,
+                AbortScope::Shutdown,
+                /*error*/ None,
+                std::future::ready(()),
+            )
+            .await;
+        }
+    }
+
     async fn abort_claimed(
         self: &Arc<Self>,
         closing: Option<FinishingTurn>,
@@ -697,6 +741,7 @@ impl Session {
         };
         let (sampling_interrupted, unadmitted_review);
         let (turn_state, finish_recording);
+        let (admission, ancestor_retention);
         let (pending_input, outcome_handoff, slot_released) = {
             let mut active = self.active_turn.lock().await;
             let Some(active_turn) = active.as_mut() else {
@@ -725,6 +770,11 @@ impl Session {
             };
             (turn_state, finish_recording) = (state, recorded);
             running.handle.detach();
+            admission = running.admission;
+            ancestor_retention = (
+                running.ancestor_turn_retention_guard,
+                running.mailbox_ancestor_retention_guards,
+            );
             (
                 running.pending_input,
                 running.outcome_handoff,
@@ -992,12 +1042,14 @@ impl Session {
         }
 
         let cleared_active_turn = self.clear_inactive_turn(&turn_state).await;
+        drop(admission);
         drop(slot_released);
         if private_guardian_completion {
             // The parent can request another review as soon as it receives this event.
             self.send_event(turn_context.as_ref(), event).await;
         }
         drop(outcome_handoff);
+        drop(ancestor_retention);
         // A parent interrupt must not let an idle contributor restart the child.
         if cleared_active_turn && !sampling_interrupted {
             self.emit_thread_idle_lifecycle_if_idle(idle_cause).await;
@@ -1232,10 +1284,10 @@ impl Session {
         // A bulk abort releases waiting submissions before checking for work.
         // A targeted abort (including a conditional Stop) checks first.
         let resources = (state, prompts, waiters);
-        if scope == AbortScope::All {
+        if matches!(scope, AbortScope::All | AbortScope::Shutdown) {
             drop(resources);
         }
-        if interrupted {
+        if interrupted && scope != AbortScope::Shutdown {
             self.maybe_start_turn_for_pending_work().await;
         }
     }
@@ -1244,6 +1296,7 @@ impl Session {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AbortScope {
     All,
+    Shutdown,
     Targeted,
     IfNoPendingInput,
 }
