@@ -214,8 +214,8 @@ impl TurnEnvironmentState {
             captured: Some(Arc::new(starting)),
             error,
         };
-        if let EnvironmentConfigState::Failed(error) = &starting.selection.config {
-            let error = error.clone();
+        if let Some(error) = starting.selection.config.failure_reason() {
+            let error = error.to_string();
             return Self {
                 lifecycle: failed(starting, error),
             };
