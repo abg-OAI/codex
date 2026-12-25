@@ -194,6 +194,11 @@ fn bool_tag(value: bool) -> &'static str {
 
 impl Session {
     pub(crate) async fn prepare_turn_replacement(self: &Arc<Self>) {
+        crate::saffron::goal_supervisor::claim_root_continuation(
+            self,
+            crate::saffron::goal_supervisor::ContinuationOwner::RootTurn,
+        )
+        .await;
         self.abort_turn(TurnAbortReason::Replaced).await;
         self.clear_connector_selection().await;
     }
@@ -409,6 +414,7 @@ impl Session {
             None => (
                 TurnAdmission::Granted {
                     _guard: self.services.agent_control.admit_turn(
+                        self.thread_id,
                         turn_context.multi_agent_version,
                         &turn_context.session_source,
                     ),
@@ -529,6 +535,11 @@ impl Session {
         let _admission = reservation.admission;
         let turn_state = reservation.turn_state;
         let previous_options = reservation.previous_options;
+        crate::saffron::goal_supervisor::claim_root_continuation(
+            self,
+            crate::saffron::goal_supervisor::ContinuationOwner::RootTurn,
+        )
+        .await;
 
         let daybreak_admission = DaybreakTurnAdmission::for_helper(self);
         self.services
@@ -541,7 +552,11 @@ impl Session {
         // Read the routing options now and leave the mail queued until turn registration.
         let wake_options = self.input_queue.pending_wake_options();
         let triggered = wake_options.is_some();
-        let start_options = wake_options.unwrap_or(previous_options);
+        let mut start_options = wake_options.unwrap_or(previous_options);
+        if triggered && start_options.turn_trigger.is_none() {
+            start_options.turn_trigger =
+                crate::saffron::goal_supervisor::active_goal_turn_trigger(self).await;
+        }
         let options = NewTurnContextOptions {
             client_turn_id: None,
             direct_only_tool_namespaces: start_options.direct_only_tool_namespaces,
