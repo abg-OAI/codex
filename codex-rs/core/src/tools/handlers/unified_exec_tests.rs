@@ -548,12 +548,59 @@ async fn exec_command_pre_tool_use_cwd_resolves_selected_environment() {
             .to_string(),
         };
         let handler = ExecCommandHandler::default();
-        invocation.environments = handler.environments_for_input(&invocation).unwrap();
+        invocation.environments = handler.live_environment_resolver().unwrap()(&mut invocation)
+            .await
+            .unwrap();
         assert_eq!(
             handler.pre_tool_use_cwd(&invocation).unwrap(),
             Some(PathUri::parse(expected).unwrap()),
         );
     }
+}
+
+#[tokio::test]
+async fn exec_command_resolves_ready_and_retryable_names_in_the_issuing_step() -> anyhow::Result<()>
+{
+    let payload = |name: &str| ToolPayload::Function {
+        arguments: serde_json::json!({"cmd": "pwd", "environment_id": name}).to_string(),
+    };
+    let mut call = invocation_for_payload("exec_command", "step-names", payload("")).await;
+    let step = Arc::make_mut(&mut call.step_context);
+    let mapping = &call.session.services.model_id_mapping;
+    let local = step.environments.resolve_env(/*target*/ None)?.clone();
+    let mut failed = local.selection.clone();
+    failed.environment_id = "offline".to_string();
+    failed.config = codex_protocol::protocol::EnvironmentConfigState::RetryableUnavailable;
+    step.environments.push_failed(failed, "offline");
+    let names = step.environments.environment_ids(mapping).await?;
+    let local_name = names[0].model().to_string();
+    let failed_name = names[1].model().to_string();
+
+    // Both short names also identify other ready executors in the registry.
+    for name in [&local_name, &failed_name] {
+        let mut other = local.clone();
+        other.selection.environment_id.clone_from(name);
+        step.environments.push_ready(other);
+    }
+    let pairs = step.environments.environment_ids(mapping).await?;
+    step.environment_names = codex_environment_id::EnvironmentNames::Assigned(pairs.into());
+    let resolve = ExecCommandHandler::default()
+        .live_environment_resolver()
+        .unwrap();
+    call.payload = payload(&local_name);
+    let selected = resolve(&mut call).await?;
+    assert_eq!(
+        selected.single_id(),
+        Some(local.selection.environment_id.as_str())
+    );
+
+    call.payload = payload(&failed_name);
+    let Err(FunctionCallError::RespondToModel(message)) = resolve(&mut call).await else {
+        panic!("the offline executor should fail readmission");
+    };
+    assert!(message.contains(&failed_name));
+    assert!(message.contains("no longer registered as a remote"));
+    Ok(())
 }
 
 #[tokio::test]
@@ -571,8 +618,8 @@ async fn exec_command_pre_tool_use_cwd_rejects_invalid_environment_and_path() {
         )
         .await;
         let handler = ExecCommandHandler::default();
-        let cwd = handler
-            .environments_for_input(&invocation)
+        let cwd = handler.live_environment_resolver().unwrap()(&mut invocation)
+            .await
             .and_then(|environments| {
                 invocation.environments = environments;
                 handler.pre_tool_use_cwd(&invocation)

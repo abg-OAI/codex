@@ -12,7 +12,6 @@ use crate::tools::context::ToolPayload;
 use crate::tools::context::boxed_tool_output;
 use crate::tools::handlers::ToolEnvironmentArgs;
 use crate::tools::handlers::apply_patch::intercept_apply_patch;
-use crate::tools::handlers::function_tool_environment;
 use crate::tools::handlers::parse_arguments;
 use crate::tools::handlers::rewrite_function_string_argument;
 use crate::tools::handlers::selected_executor;
@@ -36,12 +35,14 @@ use codex_otel::EXEC_COMMAND_INITIAL_OUTPUT_COLLECTION_TOTAL_METRIC;
 use codex_otel::SessionTelemetry;
 use codex_otel::TOOL_CALL_UNIFIED_EXEC_METRIC;
 use codex_protocol::models::ResponseInputItem;
+use codex_protocol::protocol::EnvironmentConfigState;
 use codex_tools::JsonSchema;
 use codex_tools::ToolName;
 use codex_tools::ToolSpec;
 use codex_utils_output_truncation::approx_token_count;
 use codex_utils_path_uri::PathUri;
 use codex_utils_string::truncate_middle_chars;
+use futures::FutureExt;
 use serde_json::Value;
 
 use super::super::shell_spec::ShellToolContext;
@@ -401,11 +402,8 @@ impl CoreToolRuntime for ExecCommandHandler {
         vec![(key, mode.to_string())]
     }
 
-    fn environments_for_input(
-        &self,
-        invocation: &ToolInvocation,
-    ) -> Result<ToolEnvironments, FunctionCallError> {
-        function_tool_environment(invocation, |args: ToolEnvironmentArgs| args.environment_id)
+    fn live_environment_resolver(&self) -> Option<crate::tools::registry::LiveEnvironmentResolver> {
+        Some(|invocation| exec_command_environment(invocation).boxed())
     }
 
     fn matches_kind(&self, payload: &ToolPayload) -> bool {
@@ -467,6 +465,37 @@ impl CoreToolRuntime for ExecCommandHandler {
     ) -> Option<PostToolUsePayload> {
         post_unified_exec_tool_use_payload(invocation, result)
     }
+}
+
+async fn exec_command_environment(
+    invocation: &mut ToolInvocation,
+) -> Result<ToolEnvironments, FunctionCallError> {
+    let ToolPayload::Function { arguments } = &invocation.payload else {
+        return Err(FunctionCallError::Fatal(
+            "expected function arguments for exec_command".to_string(),
+        ));
+    };
+    let ToolEnvironmentArgs { environment_id } = parse_arguments(arguments)?;
+    let step = &invocation.step_context;
+    let error = match step.resolve_env(environment_id.as_deref()) {
+        Ok(environment) => return Ok(ToolEnvironments::single_executor(environment)),
+        Err(error) => error,
+    };
+    let Some(name) = environment_id.as_deref() else {
+        return Err(error.into());
+    };
+    let selection = step
+        .selected_environment(name)
+        .map(|state| state.selection())
+        .filter(|selection| selection.config == EnvironmentConfigState::RetryableUnavailable);
+    let Some(selection) = selection.cloned() else {
+        return Err(error.into());
+    };
+    let admitted =
+        crate::saffron::executor_startup::readmit_for_command(invocation, name, &selection)
+            .await
+            .map_err(|error| FunctionCallError::RespondToModel(format!("{error:#}")))?;
+    Ok(ToolEnvironments::single_executor(&admitted))
 }
 
 fn shell_snapshot_mode_tag(session: &Session) -> (&'static str, &'static str) {
