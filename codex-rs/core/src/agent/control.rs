@@ -81,6 +81,7 @@ mod interrupt;
 mod legacy;
 mod mailbox;
 mod residency;
+mod retirement;
 pub use residency::ThreadEvictionOutcome;
 pub use residency::ThreadEvictionPolicy;
 mod resume;
