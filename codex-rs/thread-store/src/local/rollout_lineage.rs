@@ -156,9 +156,11 @@ async fn managed_ancestor_path(
     (codex_rollout::rollout_id_from_path(&path) == Some(rollout_id)).then_some(path)
 }
 
+#[derive(PartialEq, Eq)]
 struct RolloutBounds {
     metadata_eligible: bool,
     owner: ThreadId,
+    subagent_history_start_ordinal: Option<u64>,
     start_ordinal: u64,
     parent: Option<HistoryPosition>,
     hides_parent: bool,
@@ -347,6 +349,7 @@ impl RolloutBounds {
             return Ok(RolloutBounds {
                 metadata_eligible,
                 owner: meta.meta.id,
+                subagent_history_start_ordinal: meta.meta.subagent_history_start_ordinal,
                 start_ordinal: 1,
                 parent: None,
                 hides_parent: false,
@@ -365,6 +368,7 @@ impl RolloutBounds {
                 && meta.meta.forked_from_id.is_none()
                 && !meta.meta.attached_thread,
             owner: meta.meta.id,
+            subagent_history_start_ordinal: meta.meta.subagent_history_start_ordinal,
             start_ordinal,
             parent: Some(base),
             hides_parent,

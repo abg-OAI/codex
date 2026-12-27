@@ -139,6 +139,7 @@ pub(in crate::local) async fn list_turns(
     .await?;
     validate_page_size(params.page_size)?;
     let pool = store.thread_history_db().await?;
+    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
     let mut lineage =
         LineageWalk::for_history_page(store, params.thread_id).with_missing_history_replay();
     let page_options = TurnReadOptions {
@@ -158,7 +159,10 @@ pub(in crate::local) async fn list_turns(
         let (ordinals, items) = match params.items_view {
             StoredTurnItemsView::NotLoaded => (Vec::new(), Vec::new()),
             StoredTurnItemsView::Summary if turn.terminal_without_start => {
-                super::split_turn_summary::load(pool, &mut lineage, &turn).await?.into_iter().unzip()
+                super::split_turn_summary::load(pool, &mut lineage, &turn)
+                    .await?
+                    .into_iter()
+                    .unzip()
             }
             StoredTurnItemsView::Summary
                 if matches!(turn.status, StoredTurnStatus::Interrupted)
@@ -167,7 +171,8 @@ pub(in crate::local) async fn list_turns(
             {
                 // Synthetic fork-boundary rows are interrupted without local summary IDs.
                 // Load their summary from the earliest visible source turn.
-                let (ordinal, items) = load_inherited_summary_items(pool, &mut lineage, &turn).await?;
+                let (ordinal, items) =
+                    load_inherited_summary_items(pool, &mut lineage, &turn).await?;
                 (vec![ordinal; items.len()], items)
             }
             StoredTurnItemsView::Summary => (
@@ -208,7 +213,12 @@ pub(in crate::local) async fn list_turns(
     }
     let items = turns
         .iter_mut()
-        .flat_map(|(ordinals, turn)| ordinals.iter().copied().zip(turn.items.iter_mut().map(|item| &mut item.payload)))
+        .flat_map(|(ordinals, turn)| {
+            ordinals
+                .iter()
+                .copied()
+                .zip(turn.items.iter_mut().map(|item| &mut item.payload))
+        })
         .collect::<Vec<_>>();
     hydrate_projected_payloads(
         store,
@@ -257,6 +267,7 @@ pub(in crate::local) async fn list_items(
     }
     validate_page_size(params.page_size)?;
     let pool = store.thread_history_db().await?;
+    let _read = super::super::history_eviction_lock::read(store.config.sqlite.home()).await?;
     let mut lineage =
         LineageWalk::for_history_page(store, params.thread_id).with_missing_history_replay();
     let mut page = page_item_rows(pool, &mut lineage, &params).await?;
@@ -362,6 +373,7 @@ async fn load_inherited_summary_items(
     lineage: &mut LineageWalk<'_>,
     turn: &StoredTurnRow,
 ) -> ThreadStoreResult<(Option<u64>, Vec<StoredThreadItem>)> {
+    let store = lineage.store();
     let lineage = lineage.resolve_all().await?;
     let source = find_turn(pool, lineage.iter().rev(), turn.turn_id.as_str()).await?;
     let Some(segment) = lineage
@@ -370,6 +382,7 @@ async fn load_inherited_summary_items(
     else {
         return Ok((None, Vec::new()));
     };
+    super::projected_items::ensure(store, segment).await?;
     let start_ordinal = sqlite_integer(segment.start_ordinal(), "rollout ordinal")?;
     let end_ordinal = segment
         .end_ordinal()

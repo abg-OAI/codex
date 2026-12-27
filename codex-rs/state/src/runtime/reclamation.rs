@@ -265,7 +265,13 @@ async fn reclaim(
         },
     };
 
-    let result = reclaim_pages(&mut connection, options, shutdown).await;
+    let result = reclaim_pages(
+        &mut connection,
+        options,
+        path == sqlite.thread_history_db_path(),
+        shutdown,
+    )
+    .await;
     connection.close().await?;
     result
 }
@@ -278,6 +284,7 @@ async fn reclaim(
 async fn reclaim_pages(
     connection: &mut SqliteConnection,
     options: impl Into<ReclamationOptions>,
+    history_cache: bool,
     shutdown: &watch::Receiver<()>,
 ) -> anyhow::Result<ReclamationPass> {
     let ReclamationOptions {
@@ -320,8 +327,15 @@ async fn reclaim_pages(
         .await?;
 
         // This worker's checkpoint and contention rules apply only to WAL mode.
-        // Require incremental auto-vacuum and at least 64 MiB and 25% free space.
-        if journal != "wal" || mode != 2 || free * page_size < MIN_FREE_BYTES || free < pages / 4 {
+        // History eviction runs in small transactions. Its free pages can add up to
+        // gigabytes without ever reaching the log database’s percentage threshold.
+        let reserve = if history_cache {
+            RESERVE_BYTES / page_size
+        } else {
+            (RESERVE_BYTES / page_size).max(pages / 10)
+        };
+        if journal != "wal" || mode != 2 || free <= reserve
+            || (!history_cache && (free * page_size < MIN_FREE_BYTES || free < pages / 4)) {
             outcome = PassOutcome::Idle;
             return Ok(());
         }
@@ -330,7 +344,6 @@ async fn reclaim_pages(
         }
 
         outcome = PassOutcome::Active;
-        let reserve = (RESERVE_BYTES / page_size).max(pages / 10);
         let version: i64 = sqlx::query_scalar("PRAGMA data_version")
             .fetch_one(&mut *connection)
             .await?;
