@@ -236,6 +236,7 @@ pub(crate) fn build_tool_router(
         wait_agent_timeouts: wait_agent_timeout_options(turn_context),
     };
     add_core_tool_sources(&context, &mut registry);
+    saffron::register_tools(session, turn_context, &mut registry);
 
     let registered_mcp_tools = session.services.mcp_handler_cache.append_mcp_tools(
         mcp,
