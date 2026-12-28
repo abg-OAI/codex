@@ -6,6 +6,7 @@ use super::PendingApproval;
 use super::TurnState;
 use crate::agent::types::AgentExecutionGuard;
 use crate::codex_thread::TurnAdmissionState;
+use crate::saffron::subagent_completion::AncestorTurnRetentionGuard;
 use crate::session::SamplingInterrupt;
 use crate::session::TurnInputQueue;
 use crate::session::prompts::Prompts;
@@ -238,6 +239,9 @@ pub(crate) struct RunningTurn {
     pub(crate) slot_released: Option<tokio_util::sync::DropGuard>,
     /// Follows the turn into whichever finalizer claims its terminal event.
     pub(crate) outcome_handoff: Option<TaskTrackerToken>,
+    pub(crate) ancestor_turn_retention_guard: Option<AncestorTurnRetentionGuard>,
+    /// Triggering mail retains its ancestors until the receiving task finishes.
+    pub(crate) mailbox_ancestor_retention_guards: Vec<AncestorTurnRetentionGuard>,
     pub(crate) _diagnostics_guard: GaugeGuard,
     // Recorded when the running turn drops.
     pub(crate) _timer: Option<codex_otel::Timer>,
