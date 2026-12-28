@@ -171,6 +171,29 @@ pub enum EnvironmentConfigState {
     Ready(EnvironmentConfig),
     /// The owner could not supply configuration for this environment attachment.
     Failed(String),
+    /// An inherited or deliberately unavailable binding cannot be readmitted by this thread.
+    Unavailable,
+    /// This thread selected a secondary whose ordinary startup failed.
+    /// An explicit command can attempt admission again.
+    RetryableUnavailable,
+}
+
+impl EnvironmentConfigState {
+    pub fn is_unavailable(&self) -> bool {
+        matches!(self, Self::Unavailable | Self::RetryableUnavailable)
+    }
+
+    /// Explains why this selection cannot grant executor access.
+    pub fn failure_reason(&self) -> Option<&str> {
+        match self {
+            Self::Failed(error) => Some(error),
+            Self::Unavailable => Some("executor is unavailable for this thread"),
+            Self::RetryableUnavailable => Some(
+                "executor startup failed; exec_command with this environment_id retries admission",
+            ),
+            Self::FromThread | Self::Pending | Self::Ready(_) => None,
+        }
+    }
 }
 
 /// Full Access requires no approvals and unrestricted permissions everywhere selected.
@@ -196,7 +219,10 @@ pub fn has_full_access<'a>(
                         PermissionProfile::Disabled
                     )
                 }
-                EnvironmentConfigState::Pending | EnvironmentConfigState::Failed(_) => false,
+                EnvironmentConfigState::Pending
+                | EnvironmentConfigState::Failed(_)
+                | EnvironmentConfigState::Unavailable
+                | EnvironmentConfigState::RetryableUnavailable => false,
             })
         }
 }

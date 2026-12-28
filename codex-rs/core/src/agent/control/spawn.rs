@@ -509,6 +509,10 @@ impl LocalAgentControl {
                     .as_ref()
                     .map(TurnEnvironmentSnapshot::refresh_readiness);
                 for selection in selections {
+                    // Exclusions carry no executor authority and remain unavailable after resume.
+                    if selection.config.is_unavailable() {
+                        continue;
+                    }
                     let environment_id = &selection.environment_id;
                     if retained_target(environment_id).is_some() {
                         // Checked below for both parent- and sibling-initiated wakes.
@@ -544,7 +548,10 @@ impl LocalAgentControl {
                             continue;
                         }
                         EnvironmentConfigState::Ready(config) => config,
-                        EnvironmentConfigState::Pending | EnvironmentConfigState::Failed(_) => {
+                        EnvironmentConfigState::Pending
+                        | EnvironmentConfigState::Failed(_)
+                        | EnvironmentConfigState::RetryableUnavailable
+                        | EnvironmentConfigState::Unavailable => {
                             return Err(invalid_environment("configuration is not ready"));
                         }
                     };

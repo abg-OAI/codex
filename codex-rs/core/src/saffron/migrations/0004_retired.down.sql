@@ -1,0 +1,2 @@
+-- Keep version 4 recognizable in databases created by older releases. SQLx
+-- skips down migrations on open, so fresh databases apply only the active schema.
