@@ -24,6 +24,11 @@ use crate::StoredModelContext;
 use crate::ThreadStoreError;
 use crate::ThreadStoreResult;
 
+mod checkpoint;
+
+pub(super) use checkpoint::scan_checkpoint;
+pub(super) use checkpoint::scan_current_checkpoint;
+
 #[cfg(test)]
 #[path = "model_context_tests.rs"]
 mod tests;
@@ -74,14 +79,18 @@ pub(super) async fn load_from_rollout_path(
     }
 
     let items = if matches!(session_meta.meta.history_mode, ThreadHistoryMode::Paginated) {
-        let lineage = store
-            .resolve_rollout_lineage(thread_id, Some(path.to_path_buf()))
-            .await?;
-        let mut items = lineage
-            .read_with_fallback(store, |lineage| {
-                scan_model_context_from_lineage(store.config.codex_home.as_path(), lineage)
-            })
-            .await?;
+        let mut items = if let Some(items) = load_current_checkpoint(store, path).await? {
+            items
+        } else {
+            let lineage = store
+                .resolve_rollout_lineage(thread_id, Some(path.to_path_buf()))
+                .await?;
+            lineage
+                .read_with_fallback(store, |lineage| {
+                    scan_model_context_from_lineage(store.config.codex_home.as_path(), lineage)
+                })
+                .await?
+        };
         items.insert(0, RolloutItem::SessionMeta(Box::new(session_meta)));
         items
     } else {
@@ -94,6 +103,24 @@ pub(super) async fn load_from_rollout_path(
         thread_id,
         items,
     })
+}
+
+/// Hydrate checkpoint images using the ownership of the file that supplied them.
+pub(super) async fn load_current_checkpoint(
+    store: &LocalThreadStore,
+    path: &Path,
+) -> ThreadStoreResult<Option<Vec<RolloutItem>>> {
+    let Some(mut items) = scan_current_checkpoint(path).await? else {
+        return Ok(None);
+    };
+    rollout_image_hydration::hydrate_history_images(
+        store.config.codex_home.as_path(),
+        path,
+        &mut items,
+        &Default::default(),
+    )
+    .await?;
+    Ok(Some(items))
 }
 
 /// Recover settings from the latest context without resolving images past the fork cutoff.
