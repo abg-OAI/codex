@@ -88,6 +88,66 @@ impl AncestorReads {
     }
 }
 
+impl super::RolloutLineageSegment {
+    /// Rebuild the prefix this fork inherited, including from a second managed
+    /// copy when the first one cannot supply its bookmarked bytes.
+    pub(in crate::local) async fn project_prefix(
+        &self,
+        store: &LocalThreadStore,
+        end: HistoryPosition,
+    ) -> ThreadStoreResult<()> {
+        let path = &self.rollout_path;
+        let project = |path: PathBuf| async move {
+            let reads = AncestorReads::new(HashMap::from([(path.clone(), (end, self.rollout_id))]));
+            let result =
+                super::super::thread_history_materialization::materialize_to_sqlite_with_reads(
+                    store,
+                    self.rollout_id,
+                    &path,
+                    &reads,
+                )
+                .await;
+            (result, reads)
+        };
+        let (result, reads) = project(path.clone()).await;
+        let Err(error) = result else { return Ok(()) };
+        if reads
+            .0
+            .as_ref()
+            .and_then(|tracked| tracked.failed_path.get())
+            .is_none()
+        {
+            return Err(error);
+        }
+        let original = super::RolloutBounds::read(path, self.rollout_id, None)
+            .await
+            .map_err(|_| error.clone())?;
+        let failed = FailedAncestor {
+            path: tokio::fs::canonicalize(path)
+                .await
+                .unwrap_or_else(|_| path.clone()),
+            owner: original.owner,
+            error: error.clone(),
+        };
+        let (alternate, bounds) = super::resolve_ancestor_candidate(
+            store,
+            self.rollout_id,
+            self.rollout_id,
+            super::LineageResolutionMode::HistoryPage,
+            None,
+            Some(&failed),
+        )
+        .await
+        .map_err(|_| error.clone())?;
+        // This lazy page already chose its lineage and subagent visibility
+        // boundary. An alternate must describe the same visible range.
+        if bounds != original {
+            return Err(error);
+        }
+        project(alternate).await.0.map_err(|_| error)
+    }
+}
+
 impl RolloutLineage {
     /// A failed ancestor read can select another copy. An alternate may name a different
     /// parent, so resolve its lineage before retrying the read.

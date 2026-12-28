@@ -17,6 +17,7 @@ mod goal_edit;
 pub(crate) mod goal_resume;
 pub(crate) mod goal_scheduler;
 pub(crate) mod goal_supervisor;
+pub(crate) mod history_retention;
 mod promote_subagent;
 pub(crate) mod saved_thread_persistence;
 mod storage;
