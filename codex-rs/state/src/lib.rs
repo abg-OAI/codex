@@ -106,6 +106,7 @@ pub use runtime::RemoteControlEnrollmentRecord;
 pub use runtime::SqliteIntegrityCheck;
 pub use runtime::SqliteQueueStore;
 pub use runtime::ThreadFilterOptions;
+pub use runtime::ThreadGoalRevision;
 pub use runtime::ThreadHistoryDb;
 pub use runtime::ThreadReadState;
 pub use runtime::backup_runtime_db_for_fresh_start;
