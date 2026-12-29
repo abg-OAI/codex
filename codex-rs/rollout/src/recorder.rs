@@ -84,6 +84,7 @@ use codex_utils_path as path_utils;
 /// ```
 #[derive(Clone)]
 pub struct RolloutRecorder {
+    image_mode: RolloutImageMode,
     tx: Sender<RolloutCmd>,
     writer_task: Arc<RolloutWriterTask>,
     pub(crate) rollout_path: PathBuf,
@@ -125,6 +126,8 @@ pub enum RolloutRecorderParams {
         /// `rollout-<timestamp>-<conversation_id>_<rollout_id>.jsonl`, because revert keeps the
         /// thread ID stable while creating a new immutable rollout file.
         rollout_id_override: Option<RolloutId>,
+        /// Original logical creation time when continuing an existing thread in a new file.
+        session_timestamp: Option<String>,
         forked_from_id: Option<ThreadId>,
         attached_thread: bool,
         forked_from_ordinal_exclusive: Option<u64>,
@@ -245,6 +248,7 @@ impl RolloutRecorderParams {
             session_id: conversation_id.into(),
             conversation_id,
             rollout_id_override: None,
+            session_timestamp: None,
             forked_from_id,
             attached_thread: false,
             forked_from_ordinal_exclusive: None,
@@ -318,6 +322,18 @@ impl RolloutRecorderParams {
         } = &mut self
         {
             *rollout_id_override = Some(rollout_id);
+        }
+        self
+    }
+
+    /// Preserve logical creation time when only the physical rollout changes.
+    /// The filename still uses the new file's creation time.
+    pub fn with_session_timestamp(mut self, timestamp: String) -> Self {
+        if let Self::Create {
+            session_timestamp, ..
+        } = &mut self
+        {
+            *session_timestamp = Some(timestamp);
         }
         self
     }
@@ -971,6 +987,7 @@ impl RolloutRecorder {
                 session_id,
                 conversation_id,
                 rollout_id_override,
+                session_timestamp,
                 forked_from_id,
                 attached_thread,
                 forked_from_ordinal_exclusive,
@@ -1013,7 +1030,7 @@ impl RolloutRecorder {
                     forked_from_ordinal_exclusive: forked_from_ordinal_exclusive
                         .filter(|_| forked_from_id.is_some()),
                     parent_thread_id,
-                    timestamp,
+                    timestamp: session_timestamp.unwrap_or(timestamp),
                     cwd: config.cwd().to_path_buf(),
                     runtime_workspace_roots,
                     originator,
@@ -1088,6 +1105,11 @@ impl RolloutRecorder {
             }
         };
         let rollout_path = state.rollout_path.clone();
+        let image_mode = if state.image_owner.is_some() {
+            RolloutImageMode::BlobReferences
+        } else {
+            RolloutImageMode::Inline
+        };
         let writer_task = Arc::clone(&state.writer_task);
 
         // A reasonably-sized bounded channel. If the buffer fills up the send
@@ -1114,10 +1136,16 @@ impl RolloutRecorder {
         writer_task.set_handle(handle);
 
         Ok(Self {
+            image_mode,
             tx,
             writer_task,
             rollout_path,
         })
+    }
+
+    /// Carries the live writer's image setting into a checkpoint continuation.
+    pub fn image_mode(&self) -> RolloutImageMode {
+        self.image_mode
     }
 
     pub fn rollout_path(&self) -> &Path {
