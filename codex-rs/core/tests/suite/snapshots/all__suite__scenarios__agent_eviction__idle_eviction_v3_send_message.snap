@@ -2,12 +2,12 @@
 source: core/tests/suite/scenarios_agent_eviction_tests.rs
 expression: "format!(\"{history}\\n\\nResumed worker mailbox:\\n{mailbox}\")"
 ---
-Scenario: A V3 worker finishes without sending an automatic result. After eviction an encrypted message wakes the same worker, which reports to the idle parent and stops.
+Scenario: A V3 worker wakes its parent with its first result. After eviction an encrypted message wakes the same worker, which reports explicitly to its idle parent and stops.
 
 ## Window 1
 -- request 1 (turn) --
-00:additional_tools/developer (2; hash=97a542c8ed905b8d):
-        - namespace/functions; hash=9b075e9ca3d3fdbc
+00:additional_tools/developer (2; hash=629cd00c0831e080):
+        - namespace/functions; hash=0c08c8ecd523defd
           - custom/exec
           - function/wait
           - function/list_agent_models
@@ -37,22 +37,24 @@ Scenario: A V3 worker finishes without sending an automatic result. After evicti
 07:function_call/collaboration.spawn_agent:{"fork_turns":"none","message":"Check who owns the API migration.","task_name":"worker"}
 08:function_call_output:{"task_name":"/root/worker"}
 -- request 3 (turn) --
-09:message/user:
-    Run list_agents for the API migration.
+09:agent_message
 -- request 4 (turn) --
-10:function_call/collaboration.list_agents:{"path_prefix":"/root/worker"}
-11:function_call_output:{"agents":[{"agent_name":"/root/worker","agent_status":{"completed":"Mira owns the API migration."}}]}
+10:message/user:
+    Run list_agents for the API migration.
 -- request 5 (turn) --
-12:message/user:
-    Run send_message for the API migration.
+11:function_call/collaboration.list_agents:{"path_prefix":"/root/worker"}
+12:function_call_output:{"agents":[{"agent_name":"/root/worker","agent_status":{"completed":"Mira owns the API migration."}}]}
 -- request 6 (turn) --
-13:function_call/collaboration.send_message:{"message":"Continue the migration using the new API.","target":"worker"}
-14:function_call_output:
-
-## Window 2 (after request 6: input diverged at item 03)
+13:message/user:
+    Run send_message for the API migration.
 -- request 7 (turn) --
-00:additional_tools/developer (2; hash=97a542c8ed905b8d):
-        - namespace/functions; hash=9b075e9ca3d3fdbc
+14:function_call/collaboration.send_message:{"message":"Continue the migration using the new API.","target":"worker"}
+15:function_call_output:
+
+## Window 2 (after request 7: input diverged at item 00)
+-- request 8 (turn) --
+00:additional_tools/developer (2; hash=f56c9a1f8dc29e0b):
+        - namespace/functions; hash=cd3a0ea5058c16e4
           - custom/exec
           - function/wait
           - function/list_agent_models
@@ -77,22 +79,27 @@ Scenario: A V3 worker finishes without sending an automatic result. After evicti
 05:message/user:
     <ENVIRONMENT_CONTEXT>
 06:agent_message
--- request 8 (turn) --
+-- request 9 (turn) --
 07:function_call/client_echo:{"message":"Mira owns the API migration."}
 08:function_call_output:Mira owns the API migration.
 09:message/user:
     <ENVIRONMENT_CONTEXT>
--- request 9 (turn) --
+-- request 10 (turn) --
 10:message/assistant:
     Mira owns the API migration.
 11:message/user:
     <ENVIRONMENT_CONTEXT>
 12:agent_message
--- request 10 (turn) --
+-- request 11 (turn) --
 13:function_call/client_echo:{"message":"I will continue with Mira using the new API."}
 14:function_call_output:I will continue with Mira using the new API.
 15:message/user:
     <ENVIRONMENT_CONTEXT>
+-- request 12 (turn) --
+16:function_call/collaboration.send_message:{"message":"I will continue with Mira using the new API.","target":"/root"}
+17:function_call/client_echo:{"message":"report sent"}
+18:function_call_output:
+19:function_call_output:
 
 Resumed worker mailbox:
 [
