@@ -529,6 +529,7 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
     let wakes_root = runtime.suspension_root() == Some(sess.thread_id)
         && (sess.has_outstanding_durable_sleep() || sess.should_wake_on_agent_messages().await);
     let startup_prewarm = sess.state.lock().await.take_session_startup_prewarm();
+    sess.close_persistence_repair().await;
     if let Some(startup_prewarm) = startup_prewarm {
         startup_prewarm.abort().await;
     }
