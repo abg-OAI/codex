@@ -62,7 +62,7 @@ use indexmap::map::Entry;
 use serde_json::Value;
 
 pub(crate) type LiveEnvironmentResolver =
-    fn(&ToolInvocation) -> BoxFuture<'_, Result<ToolEnvironments, FunctionCallError>>;
+    fn(&mut ToolInvocation) -> BoxFuture<'_, Result<ToolEnvironments, FunctionCallError>>;
 
 pub(crate) type ToolTelemetryTags = Vec<(&'static str, String)>;
 
@@ -945,7 +945,7 @@ impl ToolRegistry {
                 err
             };
         let environments = match tool.live_environment_resolver() {
-            Some(resolve) => resolve(&invocation).await,
+            Some(resolve) => resolve(&mut invocation).await,
             None => tool.environments_for_input(&invocation),
         };
         invocation.environments = match environments {

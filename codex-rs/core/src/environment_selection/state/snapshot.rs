@@ -33,6 +33,8 @@ use super::TurnEnvironmentState;
 use crate::environment_selection::StartingTurnEnvironment;
 use crate::session::turn_context::TurnEnvironment;
 
+mod admission;
+
 /// Existing environment bindings captured for a turn. Internal child threads can
 /// retain these bindings without resolving a different set of environments.
 #[derive(Clone, Debug, Default)]
@@ -403,6 +405,10 @@ impl TurnEnvironmentSnapshot {
         self.environments
             .iter_mut()
             .filter_map(|state| {
+                if state.selection().config.is_unavailable() {
+                    // An excluded slot reserves its position without an executor handle.
+                    return Some(state.selection().clone().into_request());
+                }
                 if let Lifecycle::Failed { captured, .. } = &mut state.lifecycle {
                     Arc::make_mut(captured.as_mut()?).inherited_offline = true;
                 }
@@ -430,6 +436,9 @@ impl TurnEnvironmentSnapshot {
                         .config_origin
                         .into_input_selection(environment.selection.clone()),
                 ),
+                Lifecycle::Failed { selection, .. } if selection.config.is_unavailable() => {
+                    Some(selection.clone())
+                }
                 Lifecycle::Failed { .. } => None,
             })
             .map(TurnEnvironmentSelection::into_request)

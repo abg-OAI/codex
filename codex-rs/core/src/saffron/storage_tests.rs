@@ -2,6 +2,9 @@ use codex_protocol::ThreadId;
 use codex_state::SqliteConfig;
 use codex_utils_absolute_path::test_support::PathExt;
 use pretty_assertions::assert_eq;
+use sqlx::SqlSafeStr;
+use sqlx::migrate::Migration;
+use sqlx::migrate::MigrationType;
 
 use super::*;
 
@@ -13,7 +16,13 @@ async fn saffron_migrations_have_an_independent_ledger() -> anyhow::Result<()> {
         codex_state::StateRuntime::init(sqlite.clone(), "test-provider".to_string()).await?;
     let state_versions_before = migration_versions(state.sqlite().state_db_path(), &sqlite).await?;
 
-    let _store = SaffronStore::open(&sqlite).await?;
+    let store = SaffronStore::open(&sqlite).await?;
+    let has_exclusions: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'executor_exclusions')",
+    )
+    .fetch_one(&store.pool)
+    .await?;
+    assert!(!has_exclusions);
 
     assert_eq!(
         migration_versions(home.path().join(SAFFRON_DB_FILENAME), &sqlite).await?,
@@ -23,6 +32,57 @@ async fn saffron_migrations_have_an_independent_ledger() -> anyhow::Result<()> {
         migration_versions(state.sqlite().state_db_path(), &sqlite).await?,
         state_versions_before
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn retired_executor_migration_preserves_existing_rows() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let sqlite = SqliteConfig::new_for_testing(home.path().abs());
+    let path = home.path().join(SAFFRON_DB_FILENAME);
+    let pool = sqlite.open_read_write_pool(&path).await?;
+    let mut migrations: Vec<_> = SAFFRON_MIGRATOR
+        .iter()
+        .take_while(|m| m.version < 4)
+        .cloned()
+        .collect();
+    migrations.push(Migration::new(
+        4,
+        "executor exclusions".into(),
+        MigrationType::Simple,
+        "CREATE TABLE executor_exclusions (
+    thread_id TEXT NOT NULL,
+    environment_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    selection_json TEXT NOT NULL,
+    PRIMARY KEY (thread_id, environment_id)
+);
+"
+        .into_sql_str(),
+        false,
+    ));
+    SqliteConfig::run_migrations(
+        &pool,
+        &Migrator {
+            migrations: migrations.into(),
+            ..Migrator::DEFAULT
+        },
+    )
+    .await?;
+    sqlx::query("INSERT INTO executor_exclusions VALUES ('thread', 'laptop', 1, '{}')")
+        .execute(&pool)
+        .await?;
+    pool.close().await;
+
+    // Open across the upgrade, then open the already upgraded database.
+    for _ in 0..2 {
+        let store = SaffronStore::open(&sqlite).await?;
+        let row: (String, i64, String) = sqlx::query_as(
+            "SELECT environment_id, position, selection_json FROM executor_exclusions WHERE thread_id = 'thread'",
+        ).fetch_one(&store.pool).await?;
+        assert_eq!(row, ("laptop".into(), 1, "{}".into()));
+        store.pool.close().await;
+    }
     Ok(())
 }
 
