@@ -87,6 +87,7 @@ pub(super) async fn revert(
         .then_some(current_rollout.rollout_id);
     let history_base = lineage
         .read_with_fallback(store, |mut lineage| async move {
+            let _read = super::history_eviction_lock::read(store.config.sqlite.home()).await?;
             for segment in &mut lineage.segments {
                 if Some(segment.rollout_id()) == standalone_rollout_id {
                     segment.rollout_path = codex_rollout::materialize_rollout_for_reference(
