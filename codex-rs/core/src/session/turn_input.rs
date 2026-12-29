@@ -959,6 +959,8 @@ impl Session {
     ) {
         let mut state = self.state.lock().await;
         state.last_started_turn_id = Some(turn_id.to_owned());
+        state.last_completed_turn_id = None;
+        crate::saffron::archive_self::cancel(self);
         if let Some(attribution) = attribution {
             state.pending_recorded_mail_sequence = 0;
             state.turn_attribution = Some(attribution);
@@ -1269,6 +1271,7 @@ impl Session {
                 is_initial_submission: false,
             }],
         );
+        crate::saffron::archive_self::cancel(self);
         if let Some(link) = running.span_link.clone() {
             link.add_to(dispatch_span);
         }
